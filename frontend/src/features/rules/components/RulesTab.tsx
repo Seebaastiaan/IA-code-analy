@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { paths } from '@/shared/constants/paths'
-import { Button, Card, Chip, EmptyState, ErrorState, Icon, PageLoader, SegmentedControl, SeverityBadge, Spinner } from '@/shared/ui'
+import { Button, Card, Chip, EmptyState, ErrorState, Icon, InfoTip, PageLoader, SegmentedControl, SeverityBadge, Spinner } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { useReportRules } from '../api/rules.api'
 import { useFixRule } from '../hooks/useFixRule'
@@ -240,9 +240,27 @@ export function RulesTab({ repoId, reportId }: { repoId: string; reportId: strin
           <thead className="hidden md:table-header-group text-left text-xs text-slate-400 uppercase tracking-wide">
             <tr className="border-b border-slate-100 dark:border-slate-800">
               <th className="px-5 py-2 font-medium">Regla</th>
-              <th className="px-3 py-2 font-medium">Severidad</th>
+              <th className="px-3 py-2 font-medium">
+                Severidad{' '}
+                <InfoTip label="Severidad">
+                  <span className="block mb-1.5">Qué tan grave es que la regla no se cumpla.</span>
+                  <span className="block"><b>Alta:</b> toca dinero, seguridad, permisos o datos personales.</span>
+                  <span className="block"><b>Media:</b> afecta la operación del negocio.</span>
+                  <span className="block"><b>Baja:</b> lo demás.</span>
+                  <span className="block mt-1.5 text-slate-500">En la nota de reglas de negocio una alta vale 3, una media 2 y una baja 1.</span>
+                </InfoTip>
+              </th>
               <th className="px-3 py-2 font-medium">Estado</th>
-              <th className="px-3 py-2 font-medium">Verificación</th>
+              <th className="px-3 py-2 font-medium">
+                Verificación{' '}
+                <InfoTip label="Verificación">
+                  <span className="block mb-1.5">Con qué se comprobó la regla. Si se cumple o no lo dice «Estado».</span>
+                  <span className="block"><b>Pruebas:</b> se corrió una prueba escrita para esta regla.</span>
+                  <span className="block"><b>Patrón:</b> se buscó en el código un texto que debe (o no debe) aparecer.</span>
+                  <span className="block"><b>Pruebas y patrón:</b> las dos; es lo más confiable.</span>
+                  <span className="block"><b>Sin verificación:</b> no hubo con qué comprobarla.</span>
+                </InfoTip>
+              </th>
               <th className="px-5 py-2 font-medium">Evidencia</th>
             </tr>
           </thead>

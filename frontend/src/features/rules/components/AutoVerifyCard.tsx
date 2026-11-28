@@ -1,4 +1,5 @@
-import { Button, Card, Icon, Spinner } from '@/shared/ui'
+import { useCallback, useState } from 'react'
+import { Button, Card, Icon, Modal, Spinner } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { useAutoVerify, type AutoStatus } from '../hooks/useAutoVerify'
 
@@ -17,6 +18,8 @@ export function AutoVerifyCard({ repoId }: { repoId: string }) {
   const { steps, running, summary, run, stop } = useAutoVerify(repoId)
   const started = steps.some((s) => s.status !== 'pendiente')
   const failed = steps.some((s) => s.status === 'fallo')
+  const [help, setHelp] = useState(false)
+  const closeHelp = useCallback(() => setHelp(false), [])
 
   return (
     <Card className="p-5 sm:p-6">
@@ -26,6 +29,10 @@ export function AutoVerifyCard({ repoId }: { repoId: string }) {
           <p className="mt-1 text-sm text-slate-500">
             El programa aprueba las reglas sin dudas, prepara el entorno, escribe y ejecuta una prueba por regla y comprueba que detecten fallos. Solo te pide decidir lo que no puede resolver solo.
           </p>
+          <button type="button" onClick={() => setHelp(true)} className="mt-1 inline-flex items-center gap-1 text-xs text-brand-600 dark:text-brand-400 hover:underline">
+            <Icon name="info" className="w-3.5 h-3.5" />
+            ¿Cómo se hacen las pruebas?
+          </button>
           <p className="mt-1 text-xs text-slate-400">Puede tardar de 3 a 8 minutos. Sigue aunque cierres esta pestaña. Si la IA está saturada, reintenta en un rato: lo ya hecho se conserva.</p>
         </div>
         {running ? (
@@ -55,6 +62,45 @@ export function AutoVerifyCard({ repoId }: { repoId: string }) {
         </ol>
       )}
       {summary && <p className="mt-3 text-sm font-medium text-emerald-700 dark:text-emerald-300">{summary}</p>}
+      {help && <TestsHelp onClose={closeHelp} />}
     </Card>
+  )
+}
+
+const HOW = [
+  ['Casos', 'Cada regla trae casos «Dado… cuando… entonces…», por ejemplo: dado un pedido cancelado, cuando se intenta pagar, entonces se rechaza.'],
+  ['Prueba', 'La IA escribe una prueba que reproduce esos casos contra tu código.'],
+  ['Ejecución aislada', 'La prueba corre en un entorno separado y con una base de datos vacía: no toca tu código ni tus datos.'],
+  ['Prueba de fuerza', 'Se mete un error a propósito en el código. Si la prueba no lo detecta, es floja y no se aprueba sola.'],
+  ['Segunda opinión', 'La IA lee el código sin ver la prueba y dice si cree que la regla se cumple.'],
+  ['Aprobación', 'Si la prueba es fuerte y la segunda opinión coincide, la regla se aprueba sola. Si no, queda en «Esperan tu revisión».'],
+] as const
+
+function TestsHelp({ onClose }: { onClose: () => void }) {
+  return (
+    <Modal onClose={onClose}>
+      <div className="p-5 sm:p-6">
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="font-semibold">¿Cómo se hacen las pruebas?</h2>
+          <button type="button" onClick={onClose} aria-label="Cerrar" className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+            <Icon name="x" className="w-5 h-5" />
+          </button>
+        </div>
+        <ol className="mt-4 space-y-3">
+          {HOW.map(([title, text], i) => (
+            <li key={title} className="flex gap-3 text-sm">
+              <span className="w-6 h-6 shrink-0 grid place-items-center rounded-full bg-brand-50 dark:bg-brand-500/10 text-brand-700 dark:text-brand-300 text-xs font-semibold">{i + 1}</span>
+              <span>
+                <span className="font-medium">{title}.</span> <span className="text-slate-600 dark:text-slate-300">{text}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-4 text-sm text-slate-500">Al terminar, vuelve a analizar y mira el resultado por regla en la vista Reglas del reporte.</p>
+        <div className="mt-5 flex justify-end">
+          <Button onClick={onClose}>Entendido</Button>
+        </div>
+      </div>
+    </Modal>
   )
 }

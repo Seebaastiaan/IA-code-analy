@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     gemini_embedding_model: str = "gemini-embedding-001"
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
+    # OpenAI (todavía sin usar: reemplazará a Gemini en el asistente IA)
+    openai_api_key: str = ""
 
     @property
     def github_redirect_uri(self) -> str:
