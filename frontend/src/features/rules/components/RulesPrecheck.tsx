@@ -1,7 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
+import { paths } from '@/shared/constants/paths'
 import { toast } from '@/shared/hooks/useToast'
-import { Button, Icon, Modal, Spinner, type IconName } from '@/shared/ui'
+import { Button, buttonClass, Icon, Modal, Spinner, type IconName } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { rulesApi, RULES_FILENAME } from '../api/rules.api'
 import type { ImportedRules, RulesValidation } from '../types'
@@ -224,6 +226,12 @@ export function RulesPrecheck({ url, branch, rules, onRulesChange }: {
                   )}
                 </>
               ) : null}
+              {!rules && view.uses === 'app' && data.project_id && (
+                <Link to={paths.settings(data.project_id, 'reglas')} className={buttonClass('secondary')}>
+                  <Icon name="sliders" className="w-4 h-4" />
+                  Ver las reglas en Configuración
+                </Link>
+              )}
             </div>
           </div>
         </div>

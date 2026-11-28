@@ -185,6 +185,22 @@ export function draftCount(warnings: string[]): number {
   return 0
 }
 
+/**
+ * De dónde salen las reglas guardadas en la app: el documento del que se importaron (lo dice el encabezado que escribe
+ * `build_toml` del backend: «Generado por IA voy desde «X»»), con su ruta en el repo si está ahí.
+ */
+export function sourceDocument(content: string, documents: string[]): string | null {
+  const name = /desde «([^»]+)»/.exec(content)?.[1]
+  if (!name) return null
+  return documents.find((d) => baseName(d) === name) ?? name
+}
+
+function appRulesDetail(content: string, documents: string[]): string {
+  const doc = sourceDocument(content, documents)
+  const from = doc ? `Salieron de ${doc} y están en Configuración → Reglas de negocio.` : 'Están en Configuración → Reglas de negocio.'
+  return `${from} El repo no trae su propio reglas_negocio.toml (iría en la raíz o en docs/).`
+}
+
 export function precheckView(p: RulesPrecheck, form: RulesValidation | null): PrecheckView {
   const file = p.file
   if (p.status === 'valid' && file)
@@ -208,7 +224,7 @@ export function precheckView(p: RulesPrecheck, form: RulesValidation | null): Pr
       : { tone: 'error', uses: null, title: `${file.path} no es válido`, detail: file.error }
   if (p.status === 'missing')
     return app
-      ? { tone: 'neutral', uses: 'app', title: 'Este repo no declara reglas de negocio', detail: `Se usarán las cargadas en la app (${count(app)}).` }
+      ? { tone: 'neutral', uses: 'app', title: `Reglas de negocio: se usan las ${app.rules.length} guardadas en la app`, detail: appRulesDetail(app.content, p.documents) }
       : {
           tone: 'neutral', uses: null,
           title: p.documents.length && p.can_import ? 'Las reglas salen del documento de requisitos' : 'Reglas de negocio: después de analizar',
