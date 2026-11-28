@@ -1,108 +1,152 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from '@/shared/hooks/useToast'
-import { Button, Card, Chip, Icon, Spinner } from '@/shared/ui'
+import { Button, Card, Icon, Spinner } from '@/shared/ui'
 import { ruleTestsQuery, rulesApi, useRuleTests } from '../api/rules.api'
-import { brokenCount, reviewItems, type ReviewItem } from '../utils/review'
+import { useAutoVerify } from '../hooks/useAutoVerify'
+import type { RuleTestsView } from '../types'
+import { reviewPlan, type Decision } from '../utils/review'
 
-function Item({ item, onApprove, busy }: { item: ReviewItem; onApprove: () => void; busy: boolean }) {
-  const [open, setOpen] = useState(false)
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+function DecisionItem({ item, busy, onYes, onNo }: { item: Decision; busy: boolean; onYes: () => void; onNo: () => void }) {
   const { row } = item
+  const blocked = row.test?.blocked ?? null
   return (
-    <li className="py-3 first:pt-0 last:pb-0">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 max-w-xl">
-          <p className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-mono text-xs text-slate-500">{row.id}</span>
-            <span className="font-medium">{row.title}</span>
-          </p>
-          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
-            <Chip tone={item.passes ? 'success' : 'danger'}>{item.passes ? 'Su prueba dice: se cumple' : 'Su prueba dice: no se cumple'}</Chip>
-          </p>
-          <p className="mt-1 text-xs text-slate-500">{item.advice}</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="ghost" onClick={() => setOpen(!open)} aria-expanded={open}>
-            {open ? 'Ocultar' : '¿Por qué?'}
-          </Button>
-          <Button variant={item.recommended ? 'primary' : 'secondary'} onClick={onApprove} disabled={busy || Boolean(row.test?.blocked)} title={row.test?.blocked ?? undefined}>
-            <Icon name="check" className="w-4 h-4" />
-            Aprobar prueba
-          </Button>
-        </div>
+    <li className="py-4 first:pt-0 last:pb-0">
+      <p className="text-sm">
+        <span className="font-mono text-xs text-slate-500 mr-2">{row.id}</span>
+        <span className="font-medium">{row.title}</span>
+      </p>
+      <p className="mt-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-sm text-slate-700 dark:text-slate-200">{item.finding}</p>
+      {item.notes.map((n) => (
+        <p key={n} className="mt-1 text-xs text-slate-500">
+          {n}
+        </p>
+      ))}
+      <p className="mt-2 text-sm font-medium">{item.question}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button variant="secondary" onClick={onYes} disabled={busy || Boolean(blocked)} title={blocked ?? undefined}>
+          <Icon name="check" className="w-4 h-4" />
+          {item.yes}
+        </Button>
+        <Button variant="secondary" onClick={onNo} disabled={busy}>
+          <Icon name="x" className="w-4 h-4" />
+          {item.no}
+        </Button>
       </div>
-      {open && (
-        <ul className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300 list-disc pl-5">
-          {item.why.map((w) => (
-            <li key={w}>{w}</li>
-          ))}
-          {item.failure && (
-            <li>
-              Lo que falló: <span className="font-mono">{item.failure}</span>
-            </li>
-          )}
-          {row.crosscheck.note && <li>{row.crosscheck.note}</li>}
-        </ul>
-      )}
     </li>
   )
 }
 
 /**
- * Lo que «Preparar todo» no aprobó solo, una regla por fila: qué dice su prueba, qué conviene hacer y «Aprobar» en un
- * clic. El detalle técnico (código, prueba de fuerza) queda en las herramientas avanzadas.
+ * Lo que dejó «Preparar todo», separado por lo que hay que hacer: preguntas de sí o no que solo una persona puede
+ * contestar, y lo que el programa arregla solo con un botón. Aprobar se puede deshacer desde el aviso.
  */
 export function ReviewCard({ repoId }: { repoId: string }) {
   const queryClient = useQueryClient()
   const { data } = useRuleTests(repoId)
+  const { running, run } = useAutoVerify(repoId)
+  const [showWeak, setShowWeak] = useState(false)
+  const save = (view: RuleTestsView) => queryClient.setQueryData(ruleTestsQuery(repoId).queryKey, view)
+
   const approve = useMutation({
-    mutationFn: (ids: string[]) => rulesApi.approveTests(repoId, ids),
-    onSuccess: (view, ids) => {
-      queryClient.setQueryData(ruleTestsQuery(repoId).queryKey, view)
-      toast(ids.length === 1 ? `${ids[0]} aprobada: cuenta desde el siguiente análisis` : 'Pruebas aprobadas: cuentan desde el siguiente análisis')
+    mutationFn: (id: string) => rulesApi.approveTests(repoId, [id]),
+    onSuccess: (view, id) => {
+      save(view)
+      // Más tiempo que un aviso normal: da para leerlo y deshacer
+      toast(`${id}: prueba aprobada. Cuenta desde el siguiente análisis.`, {
+        ms: 10_000,
+        action: { label: 'Deshacer', onClick: () => void rulesApi.unapproveTests(repoId, [id]).then(save, (e: Error) => toast(e.message, { tone: 'err' })) },
+      })
     },
     onError: (e) => toast(e.message, { tone: 'err' }),
   })
-  const items = reviewItems(data)
-  const broken = brokenCount(data)
-  if (data?.busy || (!items.length && !broken)) return null
-  const recommended = items.filter((i) => i.recommended && !i.row.test?.blocked).map((i) => i.row.id)
-  const approved = (data?.rules ?? []).filter((r) => r.test?.kind === 'prueba' && r.test.approved).length
-  const summary = [
-    `${approved} ya ${approved === 1 ? 'aprobada' : 'aprobadas'}`,
-    `${items.length} ${items.length === 1 ? 'espera' : 'esperan'} tu revisión`,
-    ...(broken ? [`${broken} hay que volver a preparar`] : []),
-  ].join(' · ')
+  const discard = useMutation({
+    mutationFn: (id: string) => rulesApi.removeTest(repoId, id),
+    onSuccess: (view, id) => {
+      save(view)
+      toast(`${id}: prueba descartada. «Arreglarlas» escribe una nueva.`)
+    },
+    onError: (e) => toast(e.message, { tone: 'err' }),
+  })
+  const busy = approve.isPending || discard.isPending
+
+  const plan = reviewPlan(data)
+  const toFix = plan.weak.length + plan.broken + plan.missing
+  // Sin ninguna prueba todavía no hay resultado: lo que toca es «Preparar todo», en la tarjeta de arriba
+  const started = (data?.rules ?? []).some((r) => r.test)
+  if (running || data?.busy || !started || (!plan.decisions.length && !toFix)) return null
 
   return (
     <Card className="p-5 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
-        <div className="max-w-xl">
-          <h2 className="font-semibold">Resultado de «Preparar todo»</h2>
-          <p className="mt-0.5 text-sm font-medium">
-            {approved + items.length + broken} pruebas: {summary}
-          </p>
-          <p className="mt-1 text-sm text-slate-500">Estas son las pruebas que el programa no se atrevió a aprobar solo. Solo cuentan en el análisis las que apruebes.</p>
-        </div>
-        {recommended.length > 1 && (
-          <Button variant="secondary" onClick={() => approve.mutate(recommended)} disabled={approve.isPending}>
-            {approve.isPending ? <Spinner className="w-4 h-4" /> : <Icon name="check" className="w-4 h-4" />}
-            Aprobar las pruebas recomendadas ({recommended.length})
-          </Button>
-        )}
-      </div>
-      {items.length > 0 && (
-        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-          {items.map((item) => (
-            <Item key={item.row.id} item={item} busy={approve.isPending} onApprove={() => approve.mutate([item.row.id])} />
-          ))}
-        </ul>
-      )}
-      {broken > 0 && (
-        <p className="mt-3 text-xs text-slate-500">
-          {broken === 1 ? '1 prueba no pudo preparar su caso' : `${broken} pruebas no pudieron preparar su caso`} (no es culpa del código): «Volver a preparar» las escribe de nuevo.
+      <h2 className="font-semibold">Resultado de «Preparar todo»</h2>
+      {plan.ready > 0 && (
+        <p className="mt-1 flex items-center gap-1.5 text-sm text-emerald-700 dark:text-emerald-300">
+          <Icon name="check" className="w-4 h-4" />
+          {plural(plan.ready, 'regla lista', 'reglas listas')}: se comprueban en el siguiente análisis.
         </p>
       )}
+
+      {plan.decisions.length > 0 && (
+        <section className="mt-5" aria-label="Necesito que decidas">
+          <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">Necesito que decidas ({plan.decisions.length})</h3>
+          <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+            {plan.decisions.map((item) => (
+              <DecisionItem key={item.row.id} item={item} busy={busy} onYes={() => approve.mutate(item.row.id)} onNo={() => discard.mutate(item.row.id)} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {toFix > 0 && (
+        <section className="mt-5 rounded-xl border border-slate-200 dark:border-slate-800 p-4" aria-label="Las arreglo yo">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">Las arreglo yo ({toFix})</h3>
+              <ul className="mt-1 space-y-0.5 text-sm text-slate-600 dark:text-slate-300">
+                {plan.weak.length > 0 && <li>{plural(plan.weak.length, 'prueba no detectó', 'pruebas no detectaron')} errores puestos a propósito</li>}
+                {plan.broken > 0 && <li>{plural(plan.broken, 'prueba no pudo', 'pruebas no pudieron')} preparar sus datos (no es culpa del código)</li>}
+                {plan.missing > 0 && <li>{plural(plan.missing, 'regla todavía no tiene', 'reglas todavía no tienen')} prueba</li>}
+              </ul>
+            </div>
+            <Button onClick={() => void run()}>
+              <Icon name="bolt" className="w-4 h-4" />
+              Arreglarlas (3 a 8 min)
+            </Button>
+          </div>
+          {plan.weak.length > 0 && (
+            <>
+              <button type="button" onClick={() => setShowWeak(!showWeak)} aria-expanded={showWeak} className="mt-2 text-xs text-slate-500 hover:underline">
+                {showWeak ? 'Ocultar' : 'Ver cuáles no detectaron errores'}
+              </button>
+              {showWeak && (
+                <ul className="mt-2 space-y-1.5">
+                  {plan.weak.map((r) => (
+                    <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span>
+                        <span className="font-mono text-slate-500 mr-1.5">{r.id}</span>
+                        {r.title}
+                        {r.test?.strength && <span className="text-slate-500"> · no detectó {r.test.strength.total - r.test.strength.killed} de {r.test.strength.total} errores</span>}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => approve.mutate(r.id)}
+                        disabled={busy || Boolean(r.test?.blocked)}
+                        className="text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:underline disabled:opacity-50"
+                      >
+                        {approve.isPending && approve.variables === r.id ? <Spinner className="w-3 h-3" /> : 'Aprobar de todos modos'}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
+      <p className="mt-4 text-xs text-slate-500">Si no decides nada, esas reglas salen «Sin verificar» en el reporte.</p>
     </Card>
   )
 }

@@ -67,6 +67,7 @@ export const EP = {
     tests: (projectId: string) => `/api/projects/${projectId}/reglas/pruebas`,
     testsRun: (projectId: string) => `/api/projects/${projectId}/reglas/pruebas/correr`,
     testsApprove: (projectId: string) => `/api/projects/${projectId}/reglas/pruebas/aprobar`,
+    testsUnapprove: (projectId: string) => `/api/projects/${projectId}/reglas/pruebas/desaprobar`,
     /** PUT (editar) / DELETE de la prueba de una regla */
     test: (projectId: string, ruleId: string) => `/api/projects/${projectId}/reglas/pruebas/${ruleId}`,
     /** GET / PUT de la matriz de permisos de una regla (la prueba sale de la tabla, sin IA) */

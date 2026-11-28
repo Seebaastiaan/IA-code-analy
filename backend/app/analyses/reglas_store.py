@@ -266,6 +266,14 @@ class RuleTestsStore:
         )
         self.conn.commit()
 
+    def unapprove(self, repo_id: str, rule_id: str) -> None:
+        """La prueba vuelve a esperar revisión (deshacer «Aprobar prueba»); su corrida y su prueba de fuerza se conservan."""
+        self.conn.execute(
+            "UPDATE business_rule_tests SET approved_by = NULL, approved_at = NULL, approved_hash = NULL WHERE repo_id = ? AND rule_id = ?",
+            (repo_id, rule_id),
+        )
+        self.conn.commit()
+
     def delete(self, repo_id: str, rule_id: str) -> None:
         self.conn.execute("DELETE FROM business_rule_tests WHERE repo_id = ? AND rule_id = ?", (repo_id, rule_id))
         self.conn.commit()

@@ -148,6 +148,15 @@ export function approveTests(repoId: string, ids: string[], user: string): RuleT
   return ruleTestsView(repoId)
 }
 
+export function unapproveTests(repoId: string, ids: string[]): RuleTestsView {
+  const stored = repoTests(repoId)
+  for (const id of ids) {
+    const t = stored.get(id)
+    if (t) stored.set(id, { ...t, approved: false, approved_by: null, approved_at: null })
+  }
+  return ruleTestsView(repoId)
+}
+
 export function editTest(repoId: string, ruleId: string, code: string): RuleTestsView | null {
   const stored = repoTests(repoId)
   const t = stored.get(ruleId)

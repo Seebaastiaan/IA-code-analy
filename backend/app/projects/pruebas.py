@@ -566,6 +566,17 @@ def approve_tests(project_id: str, body: Ids, store: Analyses, user_id: UserId, 
     return _view(store.conn, settings, project_id)
 
 
+@router.post("/api/projects/{project_id}/reglas/pruebas/desaprobar", response_model=TestsView)
+def unapprove_tests(project_id: str, body: Ids, store: Analyses, user_id: UserId, settings: Config) -> TestsView:
+    """Deshace «Aprobar prueba»: las de `ids` vuelven a esperar revisión, sin perder su corrida."""
+    require_repo(store, user_id, project_id)
+    _require_free(project_id)
+    ts = RuleTestsStore(store.conn)
+    for rule_id in dict.fromkeys(body.ids or []):
+        ts.unapprove(project_id, rule_id)
+    return _view(store.conn, settings, project_id)
+
+
 @router.put("/api/projects/{project_id}/reglas/pruebas/{rule_id}", response_model=TestsView)
 def edit_test(project_id: str, rule_id: str, body: TestCode, store: Analyses, user_id: UserId, settings: Config) -> TestsView:
     """Guarda la prueba editada (aunque tenga errores, que se muestran); hay que volver a correrla y aprobarla."""

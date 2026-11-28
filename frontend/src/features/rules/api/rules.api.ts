@@ -47,6 +47,8 @@ export const rulesApi = {
   /** Primera corrida en el sandbox (sin `ids`: las válidas sin correr) */
   runTests: (repoId: string, ids?: string[]) => http.post<RuleTestsView>(EP.rules.testsRun(repoId), { ids: ids ?? null }),
   approveTests: (repoId: string, ids: string[]) => http.post<RuleTestsView>(EP.rules.testsApprove(repoId), { ids }),
+  /** Deshace «Aprobar prueba»: vuelven a esperar revisión sin perder su corrida */
+  unapproveTests: (repoId: string, ids: string[]) => http.post<RuleTestsView>(EP.rules.testsUnapprove(repoId), { ids }),
   editTest: (repoId: string, ruleId: string, code: string) => http.put<RuleTestsView>(EP.rules.test(repoId, ruleId), { code }),
   removeTest: (repoId: string, ruleId: string) => http.delete<RuleTestsView>(EP.rules.test(repoId, ruleId)),
   exportTests: (repoId: string, name: string) => download(EP.rules.export(repoId), {}, name),

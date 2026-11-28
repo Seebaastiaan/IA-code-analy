@@ -268,6 +268,10 @@ export const handlers = [
     const { ids } = (await request.json()) as { ids: string[] }
     return json(ruleTests.approveTests(params.projectId as string, ids, demoUser.name))
   })),
+  http.post(EP.rules.testsUnapprove(':projectId'), route(async ({ request, params }) => {
+    const { ids } = (await request.json()) as { ids: string[] }
+    return json(ruleTests.unapproveTests(params.projectId as string, ids))
+  })),
   http.put(EP.rules.test(':projectId', ':ruleId'), route(async ({ request, params }) => {
     const view = ruleTests.editTest(params.projectId as string, params.ruleId as string, ((await request.json()) as { code: string }).code)
     return view ? json(view) : fail(404, 'no_test', `${params.ruleId as string} todavía no tiene prueba: genérala primero`)

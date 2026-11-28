@@ -73,7 +73,7 @@ const HOW = [
   ['Ejecución aislada', 'La prueba corre en un entorno separado y con una base de datos vacía: no toca tu código ni tus datos.'],
   ['Prueba de fuerza', 'Se mete un error a propósito en el código. Si la prueba no lo detecta, es floja y no se aprueba sola.'],
   ['Segunda opinión', 'La IA lee el código sin ver la prueba y dice si cree que la regla se cumple.'],
-  ['Aprobación', 'Si la prueba es fuerte y la segunda opinión coincide, la regla se aprueba sola. Si no, queda en el resultado de «Preparar todo» esperando tu revisión.'],
+  ['Aprobación', 'Si la prueba es fuerte y la segunda opinión coincide, la regla se aprueba sola. Si no, abajo te hace una pregunta de sí o no, o la arregla él solo.'],
 ] as const
 
 function TestsHelp({ onClose }: { onClose: () => void }) {

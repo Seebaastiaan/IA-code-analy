@@ -437,6 +437,11 @@ def test_generar_correr_aprobar_exportar_y_analizar(client, settings, local_sand
     assert {by_rule(view)[i]["state"] for i in ids} == {"aprobada"} and view["messages"] == []
     assert by_rule(view)["RN-002"]["test"]["approved_by"]
 
+    # Deshacer la aprobación: vuelve a esperar revisión sin perder su corrida
+    row = by_rule(client.post(f"/api/projects/{rid}/reglas/pruebas/desaprobar", json={"ids": ["RN-006"]}).json())["RN-006"]
+    assert (row["state"], row["test"]["approved_by"], row["test"]["run"]["verdict"]) == ("borrador", None, "no_cumple")
+    view = client.post(f"/api/projects/{rid}/reglas/pruebas/aprobar", json={"ids": ["RN-006"]}).json()
+
     # Editar invalida la corrida y la aprobación
     edited = by_rule(view)["RN-002"]["test"]["code"] + "\n# revisada\n"
     row = by_rule(client.put(f"/api/projects/{rid}/reglas/pruebas/RN-002", json={"code": edited}).json())["RN-002"]
@@ -568,3 +573,23 @@ def test_en_apps_de_paginas_no_se_decide_con_status_code():
     mp.html = True
     errors = pruebas.validate(code, "RN-002", mp, ["api"]).errors
     assert [e for e in errors if "status_code" in e] == [e for e in errors if e.startswith("línea 7:")] and len([e for e in errors if "status_code" in e]) == 1
+
+
+def test_desaprobar_conserva_la_corrida():
+    """Deshacer «Aprobar prueba»: vuelve a esperar revisión y conserva su corrida (no hay que correrla otra vez)."""
+    from app.analyses.reglas_store import RuleTestsStore
+    from app.db import connect
+
+    conn = connect(":memory:")
+    conn.execute("PRAGMA foreign_keys = OFF")
+    ts = RuleTestsStore(conn)
+    ts.save("r1", "RN-001", "h", kind="prueba", tipo="datos", file="tests/reglas/test_rn001.py", code="x", origin="ia", user_id=None)
+    ts.running("r1", {"RN-001": "c"})
+    ts.save_run("r1", {"RN-001": ("c", {"verdict": "no_cumple"})})
+    ts.approve("r1", "RN-001", "c", "u1")
+    assert ts.get("r1", "RN-001")["approved_hash"] == "c"
+
+    ts.unapprove("r1", "RN-001")
+    row = ts.get("r1", "RN-001")
+    assert (row["approved_by"], row["approved_hash"], row["run_status"]) == (None, None, "hecho")
+    assert json.loads(row["run_result"])["verdict"] == "no_cumple"
