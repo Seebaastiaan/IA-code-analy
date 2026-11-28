@@ -32,7 +32,7 @@ se contradice, cuál de las dos reglas vale.
    corre, mide si cada prueba detecta un error puesto a propósito (prueba de fuerza) y pide una segunda opinión a la IA
    leyendo el código sin ver la prueba. Tarda de 3 a 8 minutos y sigue aunque cierres la pestaña.
    - Lo que pasa todos los controles se aprueba solo (marcado «aprobada por el programa», reversible en un clic).
-   - Lo demás queda en **«Esperan tu revisión»** con el motivo y una recomendación.
+   - Lo demás queda en **«Resultado de Preparar todo»**, esperando tu revisión, con el motivo, una recomendación y el botón **«Aprobar prueba»**.
    - Si quedan pruebas rotas o flojas, **«Volver a preparar»** las escribe de nuevo con lo que falló.
 4. **Analiza otra vez** y abre la vista **Reglas** del reporte: ahí está el semáforo por regla.
 

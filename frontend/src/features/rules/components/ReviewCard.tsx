@@ -27,7 +27,7 @@ function Item({ item, onApprove, busy }: { item: ReviewItem; onApprove: () => vo
           </Button>
           <Button variant={item.recommended ? 'primary' : 'secondary'} onClick={onApprove} disabled={busy || Boolean(row.test?.blocked)} title={row.test?.blocked ?? undefined}>
             <Icon name="check" className="w-4 h-4" />
-            Aprobar
+            Aprobar prueba
           </Button>
         </div>
       </div>
@@ -67,18 +67,27 @@ export function ReviewCard({ repoId }: { repoId: string }) {
   const broken = brokenCount(data)
   if (data?.busy || (!items.length && !broken)) return null
   const recommended = items.filter((i) => i.recommended && !i.row.test?.blocked).map((i) => i.row.id)
+  const approved = (data?.rules ?? []).filter((r) => r.test?.kind === 'prueba' && r.test.approved).length
+  const summary = [
+    `${approved} ya ${approved === 1 ? 'aprobada' : 'aprobadas'}`,
+    `${items.length} ${items.length === 1 ? 'espera' : 'esperan'} tu revisión`,
+    ...(broken ? [`${broken} hay que volver a preparar`] : []),
+  ].join(' · ')
 
   return (
     <Card className="p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
         <div className="max-w-xl">
-          <h2 className="font-semibold">Esperan tu revisión ({items.length})</h2>
-          <p className="mt-1 text-sm text-slate-500">El programa no las aprobó solo porque algún control no pasó. Solo cuentan en el análisis las que apruebes.</p>
+          <h2 className="font-semibold">Resultado de «Preparar todo»</h2>
+          <p className="mt-0.5 text-sm font-medium">
+            {approved + items.length + broken} pruebas: {summary}
+          </p>
+          <p className="mt-1 text-sm text-slate-500">Estas son las pruebas que el programa no se atrevió a aprobar solo. Solo cuentan en el análisis las que apruebes.</p>
         </div>
         {recommended.length > 1 && (
           <Button variant="secondary" onClick={() => approve.mutate(recommended)} disabled={approve.isPending}>
             {approve.isPending ? <Spinner className="w-4 h-4" /> : <Icon name="check" className="w-4 h-4" />}
-            Aprobar las recomendadas ({recommended.length})
+            Aprobar las pruebas recomendadas ({recommended.length})
           </Button>
         )}
       </div>

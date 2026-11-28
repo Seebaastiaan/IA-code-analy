@@ -41,7 +41,7 @@ export function reviewItems(view: RuleTestsView | undefined): ReviewItem[] {
     if (ownTests) why.push(`El repositorio trae ${row.repo_tests === 1 ? 'su propia prueba' : `${row.repo_tests} pruebas propias`} de esta regla: compara con su resultado en el análisis`)
     const disagree = row.crosscheck.status === 'discrepa'
     const advice = weak
-      ? 'Mejor no la apruebes todavía: «Volver a preparar» la escribe de nuevo con lo que no notó.'
+      ? 'La prueba no detectó algunos errores puestos a propósito. «Volver a preparar» la reescribe para que los detecte.'
       : disagree && passes
         ? 'Revisa el código de la regla antes de aprobar: si está completo, apruébala.'
         : disagree
