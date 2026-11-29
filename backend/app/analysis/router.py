@@ -12,7 +12,7 @@ from app.analyses import reglas
 from app.analyses.reglas_store import RulesStore
 from app.analysis.jobs import Job, JobManager, jobs, now_iso
 from app.analysis.pipeline import ALL_ANALYZERS, CATEGORY_ANALYZERS
-from app.assistant.llm import GROQ_LABEL, model_label
+from app.assistant.llm import model_labels
 from app.auth import current_user_id
 from app.config import Settings, get_settings
 from app.db import connect, get_db
@@ -229,14 +229,12 @@ def sandbox_service(settings: Settings) -> dict:
 
 
 def fallback_service(settings: Settings) -> dict:
-    """Primer respaldo real del asistente: Groq si hay clave; si no, el siguiente modelo de Gemini."""
-    if settings.groq_api_key:
-        return {"id": "llm_fallback", "name": GROQ_LABEL, "role": "Respaldo ante 429/503", "status": "ok", "label": "Groq en espera"}
-    model = next((m.strip() for m in settings.gemini_fallback_models.split(",") if m.strip()), "")
-    if settings.gemini_api_key and model:
-        short = model_label(model).removeprefix("Gemini ")
-        return {"id": "llm_fallback", "name": model_label(model), "role": "Respaldo ante 429/503", "status": "ok", "label": f"{short} en espera"}
-    return {"id": "llm_fallback", "name": GROQ_LABEL, "role": "Respaldo ante 429/503", "status": "standby", "label": "Sin respaldo"}
+    """Primer respaldo real del asistente: el siguiente modelo de la cadena (Gemini o Groq), si hay."""
+    _, fallback = model_labels(settings)
+    if fallback:
+        short = fallback.split(" · ")[0].removeprefix("Gemini ")
+        return {"id": "llm_fallback", "name": fallback, "role": "Respaldo ante 429/503", "status": "ok", "label": f"{short} en espera"}
+    return {"id": "llm_fallback", "name": "Sin respaldo", "role": "Respaldo ante 429/503", "status": "standby", "label": "Sin respaldo"}
 
 
 @router.get("/api/health")
@@ -247,7 +245,7 @@ def health(settings: Config) -> dict:
     return {
         "tunnel_host": None,
         "services": [
-            {"id": "llm", "name": model_label(settings.gemini_model), "role": "Modelo principal", **configured(settings.gemini_api_key)},
+            {"id": "llm", "name": model_labels(settings)[0], "role": "Modelo principal", **configured("1" if settings.llm_enabled else "")},
             fallback_service(settings),
             {"id": "tunnel", "name": "Cloudflare Tunnel", "role": "Acceso público", "status": "down", "label": "Inactivo"},
             sandbox_service(settings),

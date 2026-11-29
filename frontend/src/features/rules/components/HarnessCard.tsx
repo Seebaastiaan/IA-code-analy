@@ -223,7 +223,7 @@ function Start({ repoId, view }: { repoId: string; view: HarnessView }) {
           La IA está leyendo el mapa y el código del proyecto… puede tardar hasta un minuto.
         </p>
       )}
-      {!view.can_generate && !view.repo_harness && view.map?.framework && <p className="mt-2 text-sm text-slate-500">Configura GEMINI_API_KEY para que la IA proponga el arnés.</p>}
+      {!view.can_generate && !view.repo_harness && view.map?.framework && <p className="mt-2 text-sm text-slate-500">Configura OPENAI_API_KEY para que la IA proponga el arnés.</p>}
     </>
   )
 }

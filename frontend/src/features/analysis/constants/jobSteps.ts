@@ -14,7 +14,7 @@ export const JOB_STEPS: { name: string; command: string }[] = [
   { name: 'Radon', command: 'radon cc . -j && radon mi . -j' },
   { name: 'Verificando reglas de negocio', command: 'reglas_negocio.toml → patrones y pruebas @pytest.mark.regla' },
   { name: 'Calculando score', command: 'agregación ponderada (.ia_voy.toml)' },
-  { name: 'Indexando para el asistente', command: 'ast → embeddings (Gemini) → SQLite' },
+  { name: 'Indexando para el asistente', command: 'ast → embeddings (OpenAI) → SQLite' },
 ]
 
 export const ANALYZERS: Record<Category, { id: AnalyzerId; label: string }[]> = {

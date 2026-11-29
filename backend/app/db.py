@@ -305,7 +305,9 @@ CREATE TABLE IF NOT EXISTS code_chunks (
     end_line    INTEGER NOT NULL,
     text        TEXT NOT NULL,
     hash        TEXT NOT NULL,
-    embedding   BLOB NOT NULL
+    embedding   BLOB NOT NULL,
+    -- Proveedor/modelo del vector (Settings.embedding_model): vectores de modelos distintos no se comparan
+    model       TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS code_chunks_repo ON code_chunks (repo_id, hash);
 
@@ -338,6 +340,7 @@ CREATE TABLE IF NOT EXISTS repo_index (
 
 # Columnas agregadas después de crear la tabla: se añaden a las bases de datos existentes
 MIGRATIONS = {
+    "code_chunks": {"model": "TEXT NOT NULL DEFAULT ''"},
     "reports": {
         "coverage_total": "REAL NOT NULL DEFAULT -1",
         "tests_failed": "INTEGER NOT NULL DEFAULT 0",

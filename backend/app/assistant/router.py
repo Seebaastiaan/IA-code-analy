@@ -17,7 +17,7 @@ from app.analyses.store import AnalysisStore
 from app.analyses.views import fix_kind, report_scores, visible
 from app.analyses.workspace import Workspace
 from app.assistant import index
-from app.assistant.llm import GROQ_LABEL, LLM, LlmError, Turn, model_label
+from app.assistant.llm import LLM, LlmError, Turn, model_labels
 from app.config import Settings, get_settings
 from app.db import connect, get_db
 from app.errors import ApiError
@@ -117,8 +117,8 @@ class IndexInfo(BaseModel):
 
 
 def get_llm(settings: Config) -> LLM:
-    if not settings.gemini_api_key:
-        raise ApiError(503, "llm_not_configured", "El asistente no está configurado: falta GEMINI_API_KEY en backend/.env")
+    if not settings.llm_enabled:
+        raise ApiError(503, "llm_not_configured", "El asistente no está configurado: falta OPENAI_API_KEY en backend/.env")
     return LLM(settings)
 
 
@@ -201,7 +201,7 @@ def answer_question(settings: Settings, conn: sqlite3.Connection, llm: LLM, repo
         index.refresh(settings, conn, llm, repo["id"])
         previous = next((t.content for t in reversed(body.history) if t.role == "user"), "")
         query = llm.embed([f"{previous}\n{body.message}".strip()], task="RETRIEVAL_QUERY")[0]
-        hits = index.search(conn, repo["id"], query, k=TOP_CHUNKS)
+        hits = index.search(conn, repo["id"], query, k=TOP_CHUNKS, model=settings.embedding_model)
     except LlmError as exc:
         # Sin búsqueda semántica todavía se puede responder con el reporte y el hallazgo mencionado
         log.warning("Índice no disponible para %s: %s", repo["id"], exc)
@@ -302,7 +302,7 @@ def index_info(repo_id: str, store: Analyses, user_id: UserId, conn: Db, setting
     latest = store.latest_report(repo_id)
     cloned = Workspace(settings, repo_id).exists()
     error: str | None = None
-    if not settings.gemini_api_key:
+    if not settings.llm_enabled:
         status = "not_configured"
     elif not cloned:
         status = "not_cloned"
@@ -321,8 +321,8 @@ def index_info(repo_id: str, store: Analyses, user_id: UserId, conn: Db, setting
         chunks=row["chunks"] if row else 0,
         readme=bool(row["readme"]) if row else False,
         report_num=latest["num"] if latest else None,
-        model=model_label(settings.gemini_model),
-        fallback=GROQ_LABEL if settings.groq_api_key else model_label(settings.gemini_fallback_models.split(",")[0].strip() or settings.gemini_model),
+        model=model_labels(settings)[0],
+        fallback=model_labels(settings)[1] or "Sin respaldo",
         status=status,
         error=error,
     )

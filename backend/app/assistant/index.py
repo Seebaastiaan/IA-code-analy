@@ -69,6 +69,8 @@ def _collect(settings: Settings, conn: sqlite3.Connection, repo_id: str) -> tupl
 def refresh(settings: Settings, conn: sqlite3.Connection, llm: LLM, repo_id: str) -> IndexStats:
     """Sincroniza el índice con la copia de trabajo. Bloqueante (red): llamarlo desde un hilo."""
     with _locks[repo_id]:
+        # Vectores de otro modelo (p. ej. de Gemini antes de pasar a OpenAI) no sirven: se calculan de nuevo
+        conn.execute("DELETE FROM code_chunks WHERE repo_id = ? AND model != ?", (repo_id, settings.embedding_model))
         files, chunks = _collect(settings, conn, repo_id)
         stored: dict[str, list[sqlite3.Row]] = defaultdict(list)
         for row in conn.execute("SELECT id, hash, file, start_line, end_line FROM code_chunks WHERE repo_id = ?", (repo_id,)):
@@ -92,8 +94,11 @@ def refresh(settings: Settings, conn: sqlite3.Connection, llm: LLM, repo_id: str
         conn.executemany("DELETE FROM code_chunks WHERE id = ?", [(i,) for i in stale])
         conn.executemany("UPDATE code_chunks SET start_line = ?, end_line = ? WHERE id = ?", moved)
         conn.executemany(
-            "INSERT INTO code_chunks (repo_id, file, start_line, end_line, text, hash, embedding) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            [(repo_id, c.file, c.start, c.end, c.text, c.hash, v.astype(np.float32).tobytes()) for c, v in zip(missing, vectors, strict=True)],
+            "INSERT INTO code_chunks (repo_id, file, start_line, end_line, text, hash, embedding, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (repo_id, c.file, c.start, c.end, c.text, c.hash, v.astype(np.float32).tobytes(), settings.embedding_model)
+                for c, v in zip(missing, vectors, strict=True)
+            ],
         )
         stats = IndexStats(
             files=len(files),
@@ -116,9 +121,13 @@ def info(conn: sqlite3.Connection, repo_id: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM repo_index WHERE repo_id = ?", (repo_id,)).fetchone()
 
 
-def search(conn: sqlite3.Connection, repo_id: str, query: np.ndarray, k: int = 6) -> list[Hit]:
-    """Los `k` fragmentos más parecidos (similitud coseno; los vectores ya están normalizados)."""
-    rows = conn.execute("SELECT file, start_line, end_line, text, embedding FROM code_chunks WHERE repo_id = ?", (repo_id,)).fetchall()
+def search(conn: sqlite3.Connection, repo_id: str, query: np.ndarray, k: int = 6, model: str | None = None) -> list[Hit]:
+    """
+    Los `k` fragmentos más parecidos (similitud coseno; los vectores ya están normalizados). `model` = solo los
+    calculados con ese modelo (el de `query`); None = todos.
+    """
+    sql = "SELECT file, start_line, end_line, text, embedding FROM code_chunks WHERE repo_id = ?"
+    rows = conn.execute(sql + " AND model = ?", (repo_id, model)).fetchall() if model else conn.execute(sql, (repo_id,)).fetchall()
     if not rows:
         return []
     matrix = np.frombuffer(b"".join(r["embedding"] for r in rows), dtype=np.float32).reshape(len(rows), EMBED_DIM)
@@ -176,8 +185,8 @@ def refresh_in_background(settings: Settings, repo_id: str) -> None:
 
 def index_for_job(settings: Settings, repo_id: str) -> str:
     """Paso 10 del análisis. Nunca falla el job: devuelve la línea que se muestra en la terminal."""
-    if not settings.gemini_api_key:
-        return "  omitido: falta GEMINI_API_KEY (el asistente no está configurado)"
+    if not settings.llm_enabled:
+        return "  omitido: falta OPENAI_API_KEY (el asistente no está configurado)"
     try:
         with session(settings.database_path) as conn:
             stats = refresh(settings, conn, LLM(settings), repo_id)

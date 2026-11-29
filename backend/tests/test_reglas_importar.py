@@ -171,7 +171,7 @@ def test_gemini_recibe_el_pdf_como_inline_data(settings):
         sent.append(json.loads(request.content))
         return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"reglas": [], "dudas": []}'}]}}]})
 
-    llm = LLM(settings, httpx.Client(transport=httpx.MockTransport(handler)))
+    llm = LLM(settings.model_copy(update={"gemini_api_key": "k"}), httpx.Client(transport=httpx.MockTransport(handler)))
     llm.answer("sistema", [Turn("user", "Extrae", files=(Attachment("application/pdf", PDF),))], importar.SCHEMA)
     parts = sent[0]["contents"][0]["parts"]
     assert parts == [{"inlineData": {"mimeType": "application/pdf", "data": b64(PDF)}}, {"text": "Extrae"}]

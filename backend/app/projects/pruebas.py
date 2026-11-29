@@ -309,7 +309,7 @@ def _view(conn, settings: Settings, repo_id: str) -> TestsView:
     busy = _busy.get(repo_id)
     base = {
         "cloned": ctx.ws.exists(), "source": ctx.source, "error": ctx.error, "harness_ready": ctx.harness_ready,
-        "can_generate": bool(settings.gemini_api_key) and ctx.harness_ready, "can_explain": bool(settings.gemini_api_key),
+        "can_generate": bool(settings.llm_enabled) and ctx.harness_ready, "can_explain": bool(settings.llm_enabled),
         "sandbox": settings.sandbox != "off",
         "busy": BusyOut(kind=busy.kind, total=busy.total, done=busy.done, current=busy.current) if busy else None,
         "messages": _messages.get(repo_id, []),
@@ -676,8 +676,8 @@ async def explain_rule(
 ) -> TestsView:
     """Pide a la IA dónde parece estar implementada la regla (una llamada). No cambia su estado ni el score."""
     require_repo(store, user_id, project_id)
-    if not settings.gemini_api_key:
-        raise ApiError(409, "no_llm", "La evidencia de apoyo usa la IA: configura GEMINI_API_KEY")
+    if not settings.llm_enabled:
+        raise ApiError(409, "no_llm", "La evidencia de apoyo usa la IA: configura OPENAI_API_KEY")
     ctx = pruebas.context(store.conn, settings, project_id)
     rule = _rule(ctx, rule_id)
     mp = await asyncio.to_thread(mapa.build, ctx.ws.root, ctx.ws.list_files([]))
@@ -715,8 +715,8 @@ async def fix_code_for_rule(
     muestra el diff y la persona decide.
     """
     require_repo(store, user_id, project_id)
-    if not settings.gemini_api_key:
-        raise ApiError(409, "no_llm", "Las correcciones con IA necesitan GEMINI_API_KEY en backend/.env")
+    if not settings.llm_enabled:
+        raise ApiError(409, "no_llm", "Las correcciones con IA necesitan OPENAI_API_KEY en backend/.env")
     ctx = pruebas.context(store.conn, settings, project_id)
     rule = _rule(ctx, rule_id)
     latest = store.latest_report(project_id)

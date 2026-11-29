@@ -80,8 +80,8 @@ class FixResponse(BaseModel):
 
 
 def get_fix_llm(settings: Config) -> LLM | None:
-    """El LLM para las correcciones con IA; None si no hay GEMINI_API_KEY (las de Ruff funcionan igual)."""
-    return LLM(settings) if settings.gemini_api_key else None
+    """El LLM para las correcciones con IA; None si no hay clave de IA (las de Ruff funcionan igual)."""
+    return LLM(settings) if settings.llm_enabled else None
 
 
 FixLlm = Annotated[LLM | None, Depends(get_fix_llm)]
@@ -217,7 +217,7 @@ def fix(body: FixRequest, store: Analyses, user_id: UserId, settings: Config, ll
         by_file[r["file"]].append(r)
     ai_files = [path for path, items in by_file.items() if any(fix_kind(r) == "ia" for r in items)]
     if ai_files and llm is None:
-        raise ApiError(503, "llm_not_configured", "Las correcciones con IA necesitan GEMINI_API_KEY en backend/.env; las de Ruff funcionan sin ella")
+        raise ApiError(503, "llm_not_configured", "Las correcciones con IA necesitan OPENAI_API_KEY en backend/.env; las de Ruff funcionan sin ella")
     if len(ai_files) > MAX_AI_FILES:
         raise ApiError(422, "too_many_files", f"Corrige con IA hasta {MAX_AI_FILES} archivos a la vez")
     patches, notes = _fix_patches(ws, by_file, llm)

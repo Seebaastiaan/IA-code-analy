@@ -132,7 +132,7 @@ def index_hits(conn, llm: LLM, repo_id: str, rule: reglas.BusinessRule) -> list:
     except (LlmError, IndexError, ValueError) as exc:
         log.info("Evidencia de %s sin índice: %s", rule.id, exc)
         return []
-    return index.search(conn, repo_id, query, k=6)
+    return index.search(conn, repo_id, query, k=6, model=llm.settings.embedding_model)
 
 
 def prompt(rule: reglas.BusinessRule, frags: list[Fragment]) -> str:

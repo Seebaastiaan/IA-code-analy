@@ -149,7 +149,7 @@ export interface ProjectRules {
   commit: string | null
   /** Documentos de requisitos de la copia del repo (PDF, Word, Markdown) que se pueden importar */
   documents: string[]
-  /** Hay IA (Gemini) para importar reglas desde un documento */
+  /** Hay IA (OpenAI o Gemini) para importar reglas desde un documento */
   can_import: boolean
   /** Avisos de la última acción (reglas que no se pudieron aprobar y por qué) */
   messages?: string[]

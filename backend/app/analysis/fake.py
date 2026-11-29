@@ -18,7 +18,7 @@ JOB_STEPS: list[tuple[str, str]] = [
     ("Radon", "radon cc . -j && radon mi . -j"),
     ("Verificando reglas de negocio", "reglas_negocio.toml → patrones y pruebas @pytest.mark.regla"),
     ("Calculando score", "agregación ponderada (.ia_voy.toml)"),
-    ("Indexando para el asistente", "ast → embeddings (Gemini) → SQLite"),
+    ("Indexando para el asistente", "ast → embeddings (OpenAI) → SQLite"),
 ]
 
 DEFAULT_WEIGHTS = {"seg": 50, "test": 30, "prac": 20}

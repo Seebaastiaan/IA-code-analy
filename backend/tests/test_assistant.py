@@ -120,7 +120,7 @@ def test_busqueda_encuentra_el_codigo_relevante(settings, repo_id, llm):
 def test_info_del_indice(client, repo_id, llm, settings):
     res = client.get(f"/api/repos/{repo_id}/index").json()
     # Sin GEMINI_API_KEY en la configuración de prueba
-    assert res["status"] == "not_configured" and res["report_num"] == 4 and res["model"] == "Gemini 3.8 Flash"
+    assert res["status"] == "not_configured" and res["report_num"] == 4 and res["model"] == "GPT-6 Luna"
 
 
 # ─── Chat ───
@@ -369,3 +369,94 @@ def test_gemini_stream_429_usa_respaldo_antes_de_mostrar_texto(settings, monkeyp
     deltas: list[str] = []
     result = LLM(s, httpx.Client(transport=httpx.MockTransport(handler))).answer("s", [], {}, on_delta=deltas.append)
     assert calls == ["m1", "m2"] and "".join(deltas) == "del respaldo" and result.model == "M2"
+
+
+# ─── OpenAI ───
+
+
+def test_cambiar_de_modelo_de_embeddings_recalcula_el_indice(client, settings, repo_id, llm):
+    """Vectores de Gemini y de OpenAI no se pueden comparar: al cambiar de proveedor se recalculan todos."""
+    from app.db import connect
+
+    conn = connect(settings.database_path)
+    first = index.refresh(settings, conn, llm, repo_id)
+    assert index.refresh(settings, conn, llm, repo_id).embedded == 0
+    with_openai = settings.model_copy(update={"openai_api_key": "sk-prueba"})
+    assert with_openai.embedding_model == "openai/text-embedding-3-small" != settings.embedding_model
+    assert index.refresh(with_openai, conn, llm, repo_id).embedded == first.chunks
+    # La búsqueda solo usa los vectores del modelo de la consulta
+    query = fake_vector("monto limite autorizado rechazados")
+    assert index.search(conn, repo_id, query, k=1, model=settings.embedding_model) == []
+    assert index.search(conn, repo_id, query, k=1, model=with_openai.embedding_model)[0].file == "pagos/procesador.py"
+
+
+def test_openai_es_el_principal_y_gemini_el_respaldo(settings):
+    both = settings.model_copy(update={"openai_api_key": "sk", "gemini_api_key": "g"})
+    assert LLM(both).chain()[:2] == [("openai", "gpt-6-luna"), ("gemini", "gemini-3.8-flash")]
+    assert llm_mod.model_labels(both) == ("GPT-6 Luna", "Gemini 3.8 Flash")
+    assert llm_mod.model_labels(settings.model_copy(update={"openai_api_key": "sk"})) == ("GPT-6 Luna", None)
+    assert both.llm_enabled and not settings.llm_enabled
+
+
+def test_esquema_de_gemini_a_openai():
+    schema = {
+        "type": "OBJECT",
+        "properties": {"b": {"type": "STRING", "nullable": True}, "a": {"type": "ARRAY", "items": {"type": "INTEGER"}}},
+        "required": ["a"],
+        "propertyOrdering": ["a", "b"],
+    }
+    out = llm_mod.to_openai_schema(schema)
+    assert out == {"type": "object", "properties": {"a": {"type": "array", "items": {"type": "integer"}}, "b": {"type": ["string", "null"]}}, "required": ["a"]}
+    assert list(out["properties"]) == ["a", "b"]
+
+
+def test_openai_recibe_pdf_esquema_y_sin_temperatura(settings):
+    import base64
+    import json
+
+    from app.assistant.llm import Attachment, Turn
+
+    sent: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        assert request.headers["authorization"] == "Bearer sk-prueba" and request.url.path == "/v1/chat/completions"
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"answer": "hola"}'}}]})
+
+    s = settings.model_copy(update={"openai_api_key": "sk-prueba"})
+    result = LLM(s, httpx.Client(transport=httpx.MockTransport(handler))).answer(
+        "sistema", [Turn("user", "Lee", files=(Attachment("application/pdf", b"%PDF-1"),))], {"type": "OBJECT", "properties": {"answer": {"type": "STRING"}}}
+    )
+    assert result.data == {"answer": "hola"} and result.model == "GPT-6 Luna"
+    body = sent[0]
+    assert body["model"] == "gpt-6-luna" and "temperature" not in body
+    assert body["response_format"]["json_schema"]["schema"] == {"type": "object", "properties": {"answer": {"type": "string"}}}
+    assert body["messages"][0] == {"role": "system", "content": "sistema"}
+    pdf, text = body["messages"][1]["content"]
+    assert pdf == {"type": "file", "file": {"filename": "documento-1.pdf", "file_data": "data:application/pdf;base64," + base64.b64encode(b"%PDF-1").decode()}}
+    assert text == {"type": "text", "text": "Lee"}
+
+
+def test_openai_streaming_y_embeddings(settings):
+    import json
+
+    from app.assistant.llm import Turn
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/embeddings":
+            body = json.loads(request.content)
+            assert body["dimensions"] == EMBED_DIM and body["model"] == "text-embedding-3-small"
+            # Llegan desordenados: se ordenan por `index`
+            data = [{"index": i, "embedding": [float(i + 1)] + [0.0] * (EMBED_DIM - 1)} for i in range(len(body["input"]))][::-1]
+            return httpx.Response(200, json={"data": data})
+        chunks = ['{"answer": "Ho', 'la"', "}"]
+        sse = "".join(f"data: {json.dumps({'choices': [{'delta': {'content': c}}]})}\n\n" for c in chunks) + "data: [DONE]\n\n"
+        return httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})
+
+    s = settings.model_copy(update={"openai_api_key": "sk-prueba"})
+    llm = LLM(s, httpx.Client(transport=httpx.MockTransport(handler)))
+    deltas: list[str] = []
+    result = llm.answer("sistema", [Turn("user", "hola")], {"type": "OBJECT"}, on_delta=deltas.append)
+    assert "".join(deltas) == "Hola" and result.data == {"answer": "Hola"}
+    m = llm.embed(["a", "b"])
+    assert m.shape == (2, EMBED_DIM) and m[0][0] == m[1][0] == 1.0

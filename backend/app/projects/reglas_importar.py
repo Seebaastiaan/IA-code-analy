@@ -755,7 +755,7 @@ def third_pass(llm: LLM, rules: list[dict], pairs: list[tuple[int, int]]) -> lis
 
 
 def extract(llm: LLM, project: str, name: str, data: bytes) -> Imported:
-    """Bloqueante (red): DocumentError si el documento no se puede leer; LlmError si Gemini falla."""
+    """Bloqueante (red): DocumentError si el documento no se puede leer; LlmError si la IA falla."""
     turn, notes = _turn(name, project, data)
     reply = llm.answer(SYSTEM, [turn], SCHEMA)
     answer = reply.data

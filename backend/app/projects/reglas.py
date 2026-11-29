@@ -239,7 +239,7 @@ def _project_rules(store: Analyses, settings: Config, repo_id: str) -> ProjectRu
     return ProjectRules(
         active=_active(repo_file, uploaded),
         repo=repo_file, uploaded=uploaded, cloned=ws.exists(), commit=latest["commit_sha"] if latest else None,
-        documents=_documents(ws), can_import=bool(settings.gemini_api_key),
+        documents=_documents(ws), can_import=bool(settings.llm_enabled),
         contradictions=contradictions_of(row["content"]) if row and uploaded and not uploaded.valid else [],
     )
 
@@ -251,8 +251,8 @@ def get_rules(project_id: str, store: Analyses, user_id: UserId, settings: Confi
 
 
 def _embedder(settings: Config) -> respuestas.Embed | None:
-    """Embeddings de Gemini para reconocer la misma duda redactada distinto; None si no hay clave."""
-    if not settings.gemini_api_key:
+    """Embeddings para reconocer la misma duda redactada distinto; None si no hay clave."""
+    if not settings.llm_enabled:
         return None
     llm = LLM(settings)
     return lambda texts: llm.embed(texts, "SEMANTIC_SIMILARITY")
@@ -680,7 +680,7 @@ async def precheck(body: PrecheckRequest, user_id: UserId, conn: Db, client: Cli
         repo=name, status=status, message=message, file=repo_file, project_id=project["id"] if project else None, uploaded=uploaded,
         active=_active(repo_file, uploaded), template=reglas.template_for(name, files),
         checked=validate(body.content, check_files, name) if body.content is not None else None,
-        documents=documents, can_import=bool(settings.gemini_api_key),
+        documents=documents, can_import=bool(settings.llm_enabled),
     )
 
 

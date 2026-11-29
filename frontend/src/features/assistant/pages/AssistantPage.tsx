@@ -18,7 +18,7 @@ function welcomeText(index: IndexInfo, repoName: string): string {
     case 'building':
       return `Estoy indexando **${repoName}** para poder responder sobre su código. Tarda unos segundos; mientras tanto ya puedo responder sobre el reporte.`
     case 'not_configured':
-      return 'El asistente no está configurado en el servidor: falta `GEMINI_API_KEY` en `backend/.env`.'
+      return 'El asistente no está configurado en el servidor: falta `OPENAI_API_KEY` en `backend/.env`.'
     case 'error':
       return `No pude indexar el código de **${repoName}**${index.error ? ` (${index.error})` : ''}. Lo reintento en un minuto; mientras tanto puedo responder sobre el reporte y sus hallazgos.`
     case 'not_cloned':

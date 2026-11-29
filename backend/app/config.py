@@ -30,7 +30,13 @@ class Settings(BaseSettings):
     sandbox_docker_image: str = "ghcr.io/astral-sh/uv:python3.12-bookworm-slim"
     # Límite de todo el sandbox (instalar dependencias + pruebas) por análisis
     sandbox_timeout_s: int = 1200
-    # Asistente IA: Gemini (principal y embeddings) y Groq (respaldo cuando Gemini responde 429)
+    # Asistente IA. Con OPENAI_API_KEY, OpenAI es el principal (respuestas y embeddings); Gemini y Groq quedan de respaldo
+    # cuando el anterior responde 429/503. Sin ella, Gemini es el principal (como antes)
+    openai_api_key: str = ""
+    # El más barato de OpenAI para mucho volumen; acepta JSON con esquema, PDF y streaming (no acepta `temperature`)
+    openai_model: str = "gpt-6-luna"
+    # Se pide con 768 dimensiones (EMBED_DIM), igual que los de Gemini
+    openai_embedding_model: str = "text-embedding-3-small"
     gemini_api_key: str = ""
     # gemini-2.5-flash ya no está disponible para claves nuevas
     gemini_model: str = "gemini-3.8-flash"
@@ -39,8 +45,16 @@ class Settings(BaseSettings):
     gemini_embedding_model: str = "gemini-embedding-001"
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
-    # OpenAI (todavía sin usar: reemplazará a Gemini en el asistente IA)
-    openai_api_key: str = ""
+
+    @property
+    def llm_enabled(self) -> bool:
+        """Hay un proveedor con embeddings (OpenAI o Gemini): el asistente y las funciones con IA están disponibles."""
+        return bool(self.openai_api_key or self.gemini_api_key)
+
+    @property
+    def embedding_model(self) -> str:
+        """Proveedor/modelo de los embeddings. Vectores de modelos distintos no se pueden comparar entre sí."""
+        return f"openai/{self.openai_embedding_model}" if self.openai_api_key else f"gemini/{self.gemini_embedding_model}"
 
     @property
     def github_redirect_uri(self) -> str:

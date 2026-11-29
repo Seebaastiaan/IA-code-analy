@@ -34,7 +34,7 @@ class AutoImport:
 
 def pending_document(settings: Settings, repo_id: str) -> str | None:
     """El documento del que se sacarían las reglas, o None si no hace falta (o no se puede) importarlas solas."""
-    if not settings.gemini_api_key:
+    if not settings.llm_enabled:
         return None
     ws = Workspace(settings, repo_id)
     if not ws.exists():

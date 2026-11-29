@@ -310,7 +310,7 @@ class Flow:
         missing = [r.id for r in t.rules if r.test is None or r.test.outdated or r.test.gone_endpoints]
         if missing:
             if not t.can_generate or self.llm is None:
-                self.fail("pruebas", "Escribir las pruebas usa la IA: configura GEMINI_API_KEY.")
+                self.fail("pruebas", "Escribir las pruebas usa la IA: configura OPENAI_API_KEY.")
             llm = self.llm
             await self.call(lambda s: test_routes.generate_tests(rid, test_routes.Ids(ids=missing), s, uid, cfg, llm))
             await self.until(lambda: rid in test_routes._busy)
@@ -478,7 +478,7 @@ async def _work(flow: Flow) -> None:
 
 def get_optional_llm(settings: Config) -> LLM | None:
     """La IA si hay clave; sin ella el flujo corre igual y se detiene en el primer paso que la necesite."""
-    return LLM(settings) if settings.gemini_api_key else None
+    return LLM(settings) if settings.llm_enabled else None
 
 
 @router.get("/api/projects/{project_id}/reglas/preparar", response_model=PrepareView)

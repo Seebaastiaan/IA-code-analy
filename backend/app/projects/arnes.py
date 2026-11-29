@@ -151,7 +151,7 @@ def _view(store: Analyses, settings: Settings, repo_id: str) -> HarnessView:
     found = arnes.repo_harness(ws.root, mp)
     return HarnessView(
         cloned=True, map=_summary(mp), harness=out, repo_harness=found[0] if found else None,
-        can_generate=bool(settings.gemini_api_key) and bool(mp.framework), sandbox=settings.sandbox != "off",
+        can_generate=bool(settings.llm_enabled) and bool(mp.framework), sandbox=settings.sandbox != "off",
         ready=bool(out and out.approved),
     )
 
