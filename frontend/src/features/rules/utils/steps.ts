@@ -1,13 +1,17 @@
 import type { RulePreview } from '../types'
 
 export const FLOW_STEPS = [
-  { title: 'Importar', text: 'Al analizar, el programa saca las reglas del documento de requisitos del repo.' },
+  { title: 'Importar', text: 'Al analizar, el programa saca las reglas del documento del repo o, si no trae, te propone unas.' },
   { title: 'Preguntas y aprobación', text: 'Contesta Sí o No a lo ambiguo y aprueba las reglas. Solo lo aprobado se verifica.' },
   { title: 'Preparar todo', text: 'El programa prepara el entorno, escribe las pruebas y las corre.' },
   { title: 'Resultado', text: 'Analiza el repositorio y mira qué reglas se cumplen.' },
 ] as const
 
 const isDraft = (r: RulePreview) => (r.status ?? 'aprobada') === 'borrador'
+
+/** La pregunta que el programa pone a cada regla propuesta (backend: reglas.CONFIRM_DOUBT); se contesta en su propia tarjeta */
+export const CONFIRM_DOUBT = '¿Tu sistema debe cumplir esta regla? (Sí = se comprueba; No = se quita)'
+export const isConfirmation = (doubt: string) => doubt === CONFIRM_DOUBT
 
 const hasDoubts = (r: RulePreview) => (r.doubts ?? []).length > 0
 
@@ -29,6 +33,9 @@ export function nextAction(rules: RulePreview[], contradictions = 0): { text: st
       label: 'Decidir',
     }
   if (!rules.length) return { text: 'Empieza importando el documento de requisitos del proyecto.', step: 0, label: 'Importar' }
+  const proposed = rules.filter((r) => r.unconfirmed).length
+  if (proposed > 0)
+    return { text: `Te propuse ${proposed} regla${proposed === 1 ? '' : 's'}: dime cuáles aplican a tu sistema.`, step: 1, label: 'Revisar' }
   const drafts = rules.filter(isDraft)
   const asking = drafts.filter(hasDoubts).length
   if (asking > 0)
@@ -47,9 +54,12 @@ export interface Question {
   doubt: string
 }
 
-/** Las dudas de todas las reglas que siguen en borrador, en una sola lista. */
+/**
+ * Las dudas de todas las reglas que siguen en borrador, en una sola lista. Sin la de confirmación (va en la tarjeta de
+ * reglas propuestas) ni las de reglas propuestas sin confirmar: primero se dice si aplica, luego se afinan sus números.
+ */
 export function pendingQuestions(rules: RulePreview[]): Question[] {
   return rules
-    .filter((r) => (r.status ?? 'aprobada') === 'borrador')
-    .flatMap((rule) => (rule.doubts ?? []).map((doubt) => ({ rule, doubt })))
+    .filter((r) => (r.status ?? 'aprobada') === 'borrador' && !r.unconfirmed)
+    .flatMap((rule) => (rule.doubts ?? []).filter((d) => !isConfirmation(d)).map((doubt) => ({ rule, doubt })))
 }

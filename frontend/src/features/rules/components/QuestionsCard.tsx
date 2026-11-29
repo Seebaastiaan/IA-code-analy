@@ -35,6 +35,8 @@ export function QuestionsCard({ repoId, data }: { repoId: string; data: ProjectR
   })
 
   if (!source?.valid || rules.length === 0) return null
+  // Primero se dice qué reglas propuestas aplican (tarjeta de arriba); sus números se preguntan después
+  if (questions.length === 0 && rules.some((r) => r.unconfirmed)) return null
   if (questions.length === 0)
     return (
       <Card className="p-5" aria-label="Preguntas para ti">

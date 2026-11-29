@@ -15,6 +15,7 @@ import { ImportNotice } from './ImportNotice'
 import { RuleTestsCard } from './RuleTestsCard'
 import { WriteRuleCard } from './WriteRuleCard'
 import { RulesApprovalTable } from './RulesApprovalTable'
+import { ProposalCard } from './ProposalCard'
 import { QuestionsCard } from './QuestionsCard'
 import { ReviewCard } from './ReviewCard'
 import { ResultStep, RulesStepper } from './RulesStepper'
@@ -50,6 +51,17 @@ function Origin({ data }: { data: ProjectRules }) {
         <Chip tone="brand">Corregidas en la app</Chip>
         <span className="text-sm text-slate-500">
           El <code className="font-mono">{data.repo.path}</code> del repositorio tiene errores: el análisis usa las reglas corregidas aquí.
+        </span>
+      </p>
+    )
+  if (data.active === 'app' && data.uploaded?.proposal)
+    return (
+      <p className="flex flex-wrap items-center gap-2">
+        <Chip tone="brand">Propuestas por IA</Chip>
+        <span className="text-sm text-slate-500">
+          {data.documents.length
+            ? `Tu repositorio ahora trae ${baseName(data.documents[0])}: puedes sacar las reglas de ahí abajo, en lugar de las propuestas.`
+            : 'Tu repositorio no traía requisitos: te propuse reglas según el giro de tu sistema. Solo se comprueban las que confirmes.'}
         </span>
       </p>
     )
@@ -290,6 +302,7 @@ function RulesFlow({ repoId, data }: { repoId: string; data: ProjectRules }) {
     <div className="space-y-4">
       <RulesStepper repoId={repoId} rules={rules} step={step} onStep={setStep} contradictions={data.contradictions?.length ?? 0} />
       <div className={cn('space-y-4', show(0))}>
+        {!rules.length && <ProposalCard repoId={repoId} data={data} />}
         <Card className="p-5">
           <h2 className="font-semibold mb-3">De dónde vienen las reglas</h2>
           <Origin data={data} />
@@ -304,6 +317,7 @@ function RulesFlow({ repoId, data }: { repoId: string; data: ProjectRules }) {
         <Editor key={`${repoId}-${data.uploaded?.updated_at ?? 'none'}-${data.active}`} repoId={repoId} data={data} />
       </div>
       <div className={cn('space-y-4', show(1))}>
+        {rules.length > 0 && <ProposalCard repoId={repoId} data={data} />}
         <QuestionsCard repoId={repoId} data={data} />
         <RulesApprovalTable repoId={repoId} data={data} />
       </div>

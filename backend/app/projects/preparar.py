@@ -260,6 +260,9 @@ class Flow:
         everything = current.rules if current else []
         approved = [r for r in everything if r.status == "aprobada"]
         if not approved:
+            # Reglas propuestas sin documento: nada se comprueba hasta que una persona dice que aplican
+            if any(r.unconfirmed for r in everything):
+                self.fail("reglas", "Primero dime qué reglas propuestas aplican a tu sistema (Sí, todas aplican) y vuelve a intentar.")
             self.fail("reglas", "Todas las reglas tienen dudas: respóndelas y vuelve a intentar.")
         waiting = len(everything) - len(approved)
         self.job.patch("reglas", "hecho", f"{len(approved)} aprobadas · {waiting} esperan tu decisión (tienen dudas)" if waiting else f"{len(approved)} aprobadas")

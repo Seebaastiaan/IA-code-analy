@@ -2,7 +2,7 @@ import { queryOptions, useQuery } from '@tanstack/react-query'
 import { EP } from '@/shared/api/endpoints'
 import { download, http, openDocument } from '@/shared/api/http'
 import type { FixResponse } from '@/features/findings/types'
-import type { BusinessRules, HarnessView, ImportedRules, ImportRulesRequest, ControlExpected, Concordance, DoubtAnswer, MatrixCell, PermissionMatrix, PrepareView, ProjectRules, RuleApproval, RulesPrecheck, RulesValidation, RuleTestsView } from '../types'
+import type { BusinessRules, HarnessView, ProposalOptions, ImportedRules, ImportRulesRequest, ControlExpected, Concordance, DoubtAnswer, MatrixCell, PermissionMatrix, PrepareView, ProjectRules, RuleApproval, RulesPrecheck, RulesValidation, RuleTestsView } from '../types'
 
 export const RULES_FILENAME = 'reglas_negocio.toml'
 
@@ -17,6 +17,12 @@ export const rulesApi = {
   /** De un par que el documento contradice, la regla que vale (su id) o «ambas» si no se contradicen */
   resolveContradiction: (repoId: string, a: string, b: string, keep: string) => http.post<ProjectRules>(EP.rules.contradiction(repoId), { a, b, keep }),
   answerDoubt: (repoId: string, ruleId: string, doubt: string, answer: DoubtAnswer | string) => http.post<ProjectRules>(EP.rules.answer(repoId, ruleId), { doubt, answer }),
+  /** Reglas propuestas (repo sin requisitos): los giros y lo que supone el programa */
+  proposalOptions: (repoId: string) => http.get<ProposalOptions>(EP.rules.proposal(repoId)),
+  /** La persona confirma de qué trata su sistema; si cambió, se vuelven a proponer las reglas */
+  propose: (repoId: string, services: string[], roles: string[], charges: boolean | null) => http.post<ProjectRules>(EP.rules.proposal(repoId), { services, roles, charges }),
+  /** «Sí, todas aplican» / «No aplica»: «no» quita las reglas */
+  confirm: (repoId: string, ids: string[], answer: DoubtAnswer) => http.post<ProjectRules>(EP.rules.confirm(repoId), { ids, answer }),
   /** «Escribe una regla con tus palabras»: la IA la redacta y se agrega en borrador */
   writeRule: (repoId: string, text: string) => http.post<ProjectRules>(EP.rules.write(repoId), { text }),
   /** El documento manda: parches de la IA para que el código cumpla la regla */
@@ -69,6 +75,8 @@ export const rulesApi = {
 /** Bajo la clave del reporte: se refresca junto con él (re-analizar, guardar en el editor). */
 export const reportRulesQuery = (repoId: string, reportId = 'latest') =>
   queryOptions({ queryKey: ['report', repoId, reportId, 'reglas'], queryFn: () => rulesApi.report(repoId, reportId) })
+
+export const proposalQuery = (repoId: string) => queryOptions({ queryKey: ['rules', repoId, 'propuesta'], queryFn: () => rulesApi.proposalOptions(repoId) })
 
 export const projectRulesQuery = (repoId: string) => queryOptions({ queryKey: ['rules', repoId], queryFn: () => rulesApi.project(repoId) })
 

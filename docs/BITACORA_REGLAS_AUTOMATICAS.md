@@ -231,3 +231,20 @@ código. La revisión que impide reemplazar `date` (tropiezo 28) entró después
 
 **Lectura honesta:** el programa ya no da falsos «no cumple» de golpe con apps de formularios y no aprobó nada mal, pero con un repo
 ajeno la mayoría de las reglas todavía termina esperando a una persona.
+
+## 8. 29 de noviembre: repos sin documento de requisitos
+
+Casi ningún repo trae documento. Ahora, si no hay `reglas_negocio.toml`, ni reglas guardadas, ni PDF o Word, el programa **propone**
+reglas: base CRUD + paquete del giro (citas, inventario, ventas…) que adivina con los nombres del mapa del proyecto. Cada regla entra con
+«¿Tu sistema debe cumplir esta regla?»: con esa duda abierta «Preparar todo» no la aprueba. «No» la quita y no vuelve. Detalle y huecos en
+[AGENTE_REGLAS_SIN_DOCUMENTO.md](AGENTE_REGLAS_SIN_DOCUMENTO.md).
+
+| # | Tropiezo | Cómo se vio | Resolución |
+|---|---|---|---|
+| 1 | **Permisos copiados del código.** El mapa le daba a la IA qué rol entra a cada ruta, y propuso «Solo el gerente consulta la auditoría»: siempre se cumpliría | Leyendo la primera corrida real contra `inventario_demo` | Ya no se le pasan roles por ruta ni si pide sesión; los permisos salen del nombre del rol y del giro, con pregunta |
+| 2 | **La memoria confundía reglas parecidas.** «Un cliente…» y «Un profesional no tiene dos citas…» pasan el parecido de títulos (0,6) | Prueba nueva | La confirmación se recuerda solo con el mismo título |
+| 3 | **`inventario_demo` salía como «ventas»** porque «producto» contaba para ventas, y «consultar» contaba como salud | Primera medición del giro | Palabras completas o su plural; «producto» ya no cuenta para ventas |
+| 4 | **`mapa.build` se cae con `app.py` y `app/` a la vez** (`KeyError: 'app'`) | Prueba de API con el repo falso de las pruebas | Sin corregir (ya existía); la prueba usa otro nombre |
+
+Medido con GPT-6 Luna (una corrida por repo): giro correcto en los dos demos; reglas rotas a propósito encontradas: 4 de 4 en reservas y
+5 de 5 en inventario; reglas reales: ~11 de 15 y ~10 de 18. **Ojo:** los paquetes se ajustaron viendo estos demos; falta un repo nuevo.

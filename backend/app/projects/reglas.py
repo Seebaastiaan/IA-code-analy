@@ -36,10 +36,12 @@ from app.errors import ApiError
 from app.github.client import GithubAuthError, GithubError
 from app.github.deps import Client, Store
 from app.projects import reglas_arnes as arnes
+from app.projects import reglas_auto as auto
 from app.projects import reglas_concordancia as concordancia
 from app.projects import reglas_documento as documento
 from app.projects import reglas_fuerza as fuerza
 from app.projects import reglas_importar as importar
+from app.projects import reglas_propuestas as propuestas
 from app.projects import reglas_respuestas as respuestas
 from app.teams.store import team_id_of
 
@@ -75,14 +77,33 @@ class RulePreview(BaseModel):
     quote_ok: bool | None = None
     # "programa" si la aprobó el programa solo (se puede revertir); null si la aprobó el equipo
     approved_by: str | None = None
+    # "propuesta" si la propuso el programa porque el repo no traía requisitos; `topic` agrupa en pantalla
+    origin: str | None = None
+    topic: str | None = None
+    # Propuesta y nadie ha dicho todavía que aplica (tiene la duda «¿Tu sistema debe cumplir esta regla?»)
+    unconfirmed: bool = False
 
 
 def preview(r: reglas.BusinessRule) -> RulePreview:
     return RulePreview(
         id=r.id, title=r.title, severity=r.severity, pattern=bool(r.forbidden or r.required), description=r.description,
         tipo=r.tipo, status=r.status, source=r.source or r.story, doubts=list(r.doubts), quote=r.quote, quote_ok=r.quote_ok, approved_by=r.approved_by,
+        origin=r.origin, topic=r.topic, unconfirmed=r.unconfirmed,
         scenarios=[ScenarioOut(given=s.given, when=s.when, then=s.then) for s in r.scenarios],
     )
+
+
+class ProposalView(BaseModel):
+    """De qué trata el sistema según la persona (o lo que supuso el programa si `confirmed` es false)."""
+
+    services: list[str]
+    roles: list[str] = Field(default_factory=list)
+    charges: bool | None = None
+    confirmed: bool = False
+
+
+def proposal_view(p: reglas.Proposal) -> ProposalView:
+    return ProposalView(services=list(p.services), roles=list(p.roles), charges=p.charges, confirmed=p.confirmed)
 
 
 class Validation(BaseModel):
@@ -91,6 +112,8 @@ class Validation(BaseModel):
     error: str | None = None
     project: str | None = None
     rules: list[RulePreview] = Field(default_factory=list)
+    # Reglas propuestas sin documento: lo que se supo del sistema (null si las reglas no son propuestas)
+    proposal: ProposalView | None = None
     # Reglas que se contradicen o están duplicadas, y (revisadas contra el repositorio del proyecto) `rutas` que no
     # existen en él. No bloquean el guardado
     warnings: list[str] = Field(default_factory=list)
@@ -175,7 +198,7 @@ def validate(text: str, files: list[str] | None = None, project: str = "") -> Va
     except reglas.RulesError as exc:
         return Validation(valid=False, error=str(exc))
     return Validation(
-        valid=True, project=rs.project, rules=[preview(r) for r in rs.rules],
+        valid=True, project=rs.project, rules=[preview(r) for r in rs.rules], proposal=proposal_view(rs.proposal) if rs.proposal else None,
         warnings=(rs.warnings + reglas.conflicts(rs.rules) + (reglas.missing_paths(rs, files, project) if files is not None else []))[: reglas.MAX_WARNINGS],
     )
 
@@ -394,16 +417,155 @@ def answer_doubt(project_id: str, rule_id: str, body: DoubtAnswer, store: Analys
         raise ApiError(404, "unknown_rule", f"{rule_id} no está en las reglas del proyecto")
     if body.doubt not in rule.doubts:
         raise ApiError(409, "unknown_doubt", f"{rule_id} ya no tiene esa duda abierta")
+    if respuestas.is_confirmation(body.doubt) and body.answer not in ("si", "no"):
+        raise ApiError(422, "invalid_answer", "Contesta Sí o No")
     try:
-        text = reglas.set_fields(text, rule_id, {
-            "descripcion": respuestas.with_note(rule.description, body.doubt, body.answer),
-            "dudas": [d for d in rule.doubts if d != body.doubt],
-        })
+        text, _ = respuestas.close(text, rule, body.doubt, body.answer)
     except reglas.RulesError as exc:
         raise ApiError(422, "invalid_rules", str(exc)) from exc
     save(text)
     RulesStore(store.conn).save_answer(project_id, respuestas.key_of(rule.title, body.doubt), rule.title, body.doubt, body.answer, user_id)
     return _project_rules(store, settings, project_id).model_copy(update={"messages": [REPO_COPY_NOTE] if in_repo else []})
+
+
+class ConfirmBody(BaseModel):
+    # Las reglas propuestas que se confirman («Sí, aplica») o se quitan («No aplica») de una vez
+    ids: list[str] = Field(min_length=1, max_length=reglas.MAX_RULES)
+    answer: Literal["si", "no"]
+
+
+@router.post("/api/projects/{project_id}/reglas/confirmar", response_model=ProjectRules)
+def confirm_rules(project_id: str, body: ConfirmBody, store: Analyses, user_id: UserId, settings: Config) -> ProjectRules:
+    """
+    «Sí, todas aplican» / «No aplica»: contesta de una vez la pregunta «¿Tu sistema debe cumplir esta regla?» de varias
+    reglas propuestas. «No» las quita del proyecto. Las respuestas quedan en la memoria: si se vuelven a proponer, no se
+    pregunta otra vez (docs/AGENTE_REGLAS_SIN_DOCUMENTO.md).
+    """
+    require_repo(store, user_id, project_id)
+    text, rs, save, in_repo = _editable(store, settings, project_id, user_id)
+    by_id = {r.id: r for r in rs.rules}
+    unknown = [i for i in body.ids if i not in by_id]
+    if unknown:
+        raise ApiError(404, "unknown_rule", f"{', '.join(unknown)} no está en las reglas del proyecto")
+    rules_store = RulesStore(store.conn)
+    done = 0
+    for rid in dict.fromkeys(body.ids):
+        rule = next((r for r in reglas.parse(text).rules if r.id == rid), None)
+        if rule is None or not rule.unconfirmed:
+            continue
+        try:
+            text, _ = respuestas.close(text, rule, reglas.CONFIRM_DOUBT, body.answer)
+        except reglas.RulesError as exc:
+            raise ApiError(422, "invalid_rules", str(exc)) from exc
+        rules_store.save_answer(project_id, respuestas.key_of(rule.title, reglas.CONFIRM_DOUBT), rule.title, reglas.CONFIRM_DOUBT, body.answer, user_id)
+        done += 1
+    messages: list[str] = []
+    if done:
+        save(text)
+        plural = "s" if done != 1 else ""
+        messages.append(f"{done} regla{plural} quitada{plural}" if body.answer == "no" else f"{done} regla{plural} confirmada{plural}")
+        if in_repo:
+            messages.append(REPO_COPY_NOTE)
+    return _project_rules(store, settings, project_id).model_copy(update={"messages": messages})
+
+
+class ServiceOption(BaseModel):
+    key: str
+    label: str
+    emoji: str
+
+
+class ProposalOptions(BaseModel):
+    # Los giros que se pueden elegir (con dibujo) y lo que hay ahora: lo guardado o, si no hay, lo que adivina el mapa
+    services: list[ServiceOption]
+    current: ProposalView | None = None
+    # Roles que encontró el mapa en el código (para marcar «¿Quién usa el sistema?»)
+    detected_roles: list[str] = Field(default_factory=list)
+    # Se puede proponer (o volver a proponer); si no, `reason` dice por qué en una frase
+    can_propose: bool = False
+    reason: str | None = None
+
+
+def _proposal_block(current: ProjectRules) -> str | None:
+    """Por qué no se pueden (volver a) proponer reglas en este proyecto, o None si se puede."""
+    if current.active == "repo":
+        return "Tu repositorio ya trae sus reglas: se usan esas."
+    if current.uploaded and current.uploaded.valid and current.uploaded.proposal is None and current.uploaded.rules:
+        return "Tu proyecto ya tiene reglas del equipo: no las reemplazo."
+    return None
+
+
+@router.get("/api/projects/{project_id}/reglas/propuesta", response_model=ProposalOptions)
+def proposal_options(project_id: str, store: Analyses, user_id: UserId, settings: Config) -> ProposalOptions:
+    """Lo que necesita la tarjeta «Tu proyecto no trae reglas. Te propongo unas.» (docs/AGENTE_REGLAS_SIN_DOCUMENTO.md §2)."""
+    require_repo(store, user_id, project_id)
+    options = [ServiceOption(**o) for o in propuestas.services_view()]
+    current = _project_rules(store, settings, project_id)
+    ws = Workspace(settings, project_id)
+    if not ws.exists():
+        return ProposalOptions(services=options, reason="Analiza el repositorio una vez para poder proponer reglas.")
+    mp = auto.project_map(ws)
+    reason = _proposal_block(current) or propuestas.unsupported(mp)
+    if reason is None and not settings.llm_enabled:
+        reason = "Falta configurar la clave de la IA para proponer reglas."
+    stored = current.uploaded.proposal if current.uploaded else None
+    return ProposalOptions(
+        services=options, current=stored or proposal_view(propuestas.default_proposal(mp)), detected_roles=propuestas.roles_of(mp),
+        can_propose=reason is None, reason=reason,
+    )
+
+
+class ProposalBody(BaseModel):
+    services: list[str] = Field(min_length=1, max_length=propuestas.SERVICES_LIMIT)
+    roles: list[str] = Field(default_factory=list, max_length=20)
+    charges: bool | None = None
+
+
+@router.post("/api/projects/{project_id}/reglas/propuesta", response_model=ProjectRules)
+async def propose_rules(
+    project_id: str, body: ProposalBody, store: Analyses, user_id: UserId, settings: Config, llm: Annotated[LLM, Depends(get_llm)],
+) -> ProjectRules:
+    """
+    La persona confirma de qué trata su sistema. Si es lo mismo que ya estaba (lo que supuso el programa), solo se marca
+    confirmado; si cambió (o todavía no hay reglas), se proponen otra vez (las que ya dijo que no aplican no regresan).
+    """
+    repo = require_repo(store, user_id, project_id)
+    unknown = [k for k in body.services if k not in propuestas.BY_KEY]
+    if unknown:
+        raise ApiError(422, "unknown_service", f"«{unknown[0]}» no es un giro de la lista")
+    current = _project_rules(store, settings, project_id)
+    blocked = _proposal_block(current)
+    if blocked:
+        raise ApiError(409, "has_rules", blocked)
+    ws = Workspace(settings, project_id)
+    if not ws.exists():
+        raise ApiError(409, "not_cloned", "Analiza el repositorio una vez para poder proponer reglas.")
+    wanted = reglas.Proposal(
+        services=tuple(dict.fromkeys(body.services)), roles=tuple(dict.fromkeys(r.strip() for r in body.roles if r.strip())),
+        charges=body.charges, confirmed=True,
+    )
+    stored = current.uploaded.proposal if current.uploaded else None
+    if stored and current.uploaded and (stored.services, stored.roles, stored.charges) == (list(wanted.services), list(wanted.roles), wanted.charges):
+        try:
+            content = reglas.set_proposal(current.uploaded.content, wanted)
+        except reglas.RulesError as exc:
+            raise ApiError(422, "invalid_rules", str(exc)) from exc
+        RulesStore(store.conn).save_upload(project_id, content, user_id)
+        return _project_rules(store, settings, project_id)
+    mp = await asyncio.to_thread(auto.project_map, ws)
+    reason = propuestas.unsupported(mp)
+    if reason:
+        raise ApiError(409, "unsupported", reason)
+    try:
+        result = await asyncio.to_thread(propuestas.propose, llm, repo["name"], mp, wanted)
+    except LlmError as exc:
+        code, message = LLM_ERRORS.get(exc.kind or "", ("llm_unavailable", f"La IA no pudo proponer las reglas: {exc}"))
+        raise ApiError(503, code, message) from exc
+    if not result.count:
+        raise ApiError(422, "no_rules", "No encontré reglas que proponer para tu proyecto")
+    _, messages = await asyncio.to_thread(auto.save_proposal, settings, project_id, user_id, result.content, llm, True)
+    n = f"{result.count} regla{'s' if result.count != 1 else ''}"
+    return _project_rules(store, settings, project_id).model_copy(update={"messages": [f"Te propuse {n}", *messages]})
 
 
 class SentenceBody(BaseModel):

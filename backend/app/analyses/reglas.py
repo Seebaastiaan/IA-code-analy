@@ -61,9 +61,15 @@ OPTIONAL_TEXT = ("historia", "responsable", "criterio")
 # Formato v2 (docs/PROPUESTA_REGLAS_VERIFICABLES.md §5): todos opcionales, un archivo v1 sigue siendo válido
 TYPES = ("datos", "flujo", "calculo", "permisos", "auditoria", "integracion", "proceso")
 STATES = ("borrador", "aprobada")
-V2_FIELDS = {"tipo", "estado", "fuente", "dudas", "escenario", "cita", "cita_verificada", "aprobada_por"}
+V2_FIELDS = {"tipo", "estado", "fuente", "dudas", "escenario", "cita", "cita_verificada", "aprobada_por", "origen", "tema"}
+# Reglas que propuso el programa porque el repo no traía requisitos (docs/AGENTE_REGLAS_SIN_DOCUMENTO.md): cada una entra
+# con esta duda y no se comprueba hasta que una persona contesta Sí. «No» la quita del proyecto
+ORIGINS = ("propuesta",)
+CONFIRM_DOUBT = "¿Tu sistema debe cumplir esta regla? (Sí = se comprueba; No = se quita)"
 RULE_FIELDS = {*REQUIRED, *OPTIONAL_TEXT, "rutas", "prohibido", "obligatorio", "ia", *V2_FIELDS}
-PROJECT_FIELDS = {"nombre", "version", "formato"}
+PROJECT_FIELDS = {"nombre", "version", "formato", "propuesta"}
+# [proyecto].propuesta = lo que confirmó la persona al proponer reglas: giro(s), roles, si cobra y si ya lo confirmó
+PROPOSAL_FIELDS = {"giro", "roles", "cobra", "confirmada"}
 SCENARIO_FIELDS = ("dado", "cuando", "entonces")
 MAX_SCENARIOS = 10
 MAX_DOUBTS = 10
@@ -295,6 +301,10 @@ class BusinessRule:
     quote_ok: bool | None = None
     # Quién la aprobó: "programa" (aprobación automática, reversible en un clic) o None (el equipo)
     approved_by: str | None = None
+    # "propuesta" si la propuso el programa sin documento (necesita que una persona la confirme); None si no
+    origin: str | None = None
+    # Tema con que se agrupa en pantalla (la entidad: «Citas»); solo en las propuestas
+    topic: str | None = None
     # Los de `[[regla.escenario]]` o, si no hay, el `criterio` leído como escenario
     scenarios: tuple[Scenario, ...] = ()
 
@@ -303,9 +313,24 @@ class BusinessRule:
         return self.status == "aprobada"
 
     @property
+    def unconfirmed(self) -> bool:
+        """Propuesta por el programa y nadie ha dicho todavía que aplica."""
+        return CONFIRM_DOUBT in self.doubts
+
+    @property
     def process(self) -> bool:
         """Regla humana u organizacional: fuera del código, no se verifica ni cuenta."""
         return self.tipo == "proceso"
+
+
+@dataclass(frozen=True)
+class Proposal:
+    """Lo que dijo (o lo que supuso el programa, si `confirmed` es False) de qué trata el sistema."""
+
+    services: tuple[str, ...]
+    roles: tuple[str, ...] = ()
+    charges: bool | None = None
+    confirmed: bool = False
 
 
 @dataclass(frozen=True)
@@ -317,6 +342,8 @@ class RuleSet:
     format: int = 1
     # Campos obsoletos y reglas aprobadas con dudas abiertas: no invalidan el archivo
     warnings: list[str] = field(default_factory=list)
+    # [proyecto].propuesta (reglas propuestas sin documento); None si las reglas no son propuestas
+    proposal: "Proposal | None" = None
 
     @property
     def approved(self) -> list[BusinessRule]:
@@ -643,6 +670,8 @@ def _rule(raw: object, where: str) -> BusinessRule:
         quote=_text(raw, "cita", where, MAX_TEXT, required=False),
         quote_ok=_flag(raw, "cita_verificada", where),
         approved_by=_choice(raw, "aprobada_por", where, ("programa",)),
+        origin=_choice(raw, "origen", where, ORIGINS),
+        topic=_text(raw, "tema", where, MAX_TITLE, required=False),
         scenarios=scenarios,
     )
 
@@ -679,7 +708,8 @@ def parse(text: str) -> RuleSet:
         raise RulesError(f"{FILENAME}: falta la sección [proyecto] con su `nombre`")
     extra = sorted(set(project) - PROJECT_FIELDS)
     if extra:
-        raise RulesError(f"[proyecto]: campo desconocido `{extra[0]}` (campos válidos: nombre, version, formato)")
+        raise RulesError(f"[proyecto]: campo desconocido `{extra[0]}` (campos válidos: nombre, version, formato, propuesta)")
+    proposal = _proposal(project.get("propuesta"))
     name = _text(project, "nombre", "[proyecto]", MAX_TITLE, required=True)
     version = project.get("version")
     if version is not None and not isinstance(version, (str, int, float)):
@@ -707,7 +737,46 @@ def parse(text: str) -> RuleSet:
         rules.append(rule)
         warnings += _rule_warnings(rule, raw)
     _check_marked_contradictions(text, seen)
-    return RuleSet(project=name, version=None if version is None else str(version), rules=rules, format=fmt, warnings=warnings[:MAX_WARNINGS])
+    return RuleSet(
+        project=name, version=None if version is None else str(version), rules=rules, format=fmt, warnings=warnings[:MAX_WARNINGS],
+        proposal=proposal,
+    )
+
+
+def _proposal(raw: object) -> Proposal | None:
+    if raw is None:
+        return None
+    where = "[proyecto].propuesta"
+    if not isinstance(raw, dict):
+        raise RulesError(f"{where}: debe ser una tabla, p. ej. {{ giro = [\"citas\"], confirmada = false }}")
+    extra = sorted(set(raw) - PROPOSAL_FIELDS)
+    if extra:
+        raise RulesError(f"{where}: campo desconocido `{extra[0]}` (campos válidos: {', '.join(sorted(PROPOSAL_FIELDS))})")
+
+    def texts(key: str) -> tuple[str, ...]:
+        value = raw.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise RulesError(f"{where}: `{key}` debe ser una lista de textos")
+        return tuple(dict.fromkeys(v.strip()[:MAX_TITLE] for v in value if v.strip()))[:MAX_PATHS]
+
+    charges, confirmed = raw.get("cobra"), raw.get("confirmada", False)
+    if charges is not None and not isinstance(charges, bool):
+        raise RulesError(f"{where}: `cobra` debe ser true o false")
+    if not isinstance(confirmed, bool):
+        raise RulesError(f"{where}: `confirmada` debe ser true o false")
+    return Proposal(services=texts("giro"), roles=texts("roles"), charges=charges, confirmed=confirmed)
+
+
+def remove_rule(text: str, rule_id: str) -> str:
+    """El texto sin la regla `rule_id` (con sus escenarios y los comentarios pegados a ella). RulesError si no está."""
+    lines = text.splitlines()
+    block = next(((start, end) for start, end, rid in _rule_blocks(lines) if rid == rule_id.upper()), None)
+    if block is None:
+        raise RulesError(f"{rule_id} no está en las reglas")
+    kept = lines[: block[0]] + lines[block[1] :]
+    result = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).rstrip("\n") + "\n"
+    parse(result)
+    return result
 
 
 # ───────────────────────── Editar campos v2 en el texto ─────────────────────────
@@ -1198,3 +1267,31 @@ def summary_line(check: RulesCheck | None) -> str:
     elif check.origin == "app":
         line += "\n  aviso: reglas cargadas en la app; súbelas al repositorio como reglas_negocio.toml"
     return "\n".join([line, *(f"  aviso: {w}" for w in check.warnings)])
+
+
+def proposal_line(proposal: Proposal) -> str:
+    """La línea `propuesta = { … }` de [proyecto] (tabla en línea)."""
+    parts = [f"giro = {_toml_value(list(proposal.services))}", f"roles = {_toml_value(list(proposal.roles))}"]
+    if proposal.charges is not None:
+        parts.append(f"cobra = {'true' if proposal.charges else 'false'}")
+    parts.append(f"confirmada = {'true' if proposal.confirmed else 'false'}")
+    return f"propuesta = {{ {', '.join(parts)} }}"
+
+
+def set_proposal(text: str, proposal: Proposal) -> str:
+    """El texto con [proyecto].propuesta cambiada (o agregada al final de [proyecto]). RulesError si el resultado no es válido."""
+    lines = text.splitlines()
+    head = next((n for n, line in enumerate(lines) if re.match(r"\s*\[\s*proyecto\s*\]", line)), None)
+    if head is None:
+        raise RulesError(f"{FILENAME}: falta la sección [proyecto]")
+    end = next((n for n in range(head + 1, len(lines)) if _TABLE_LINE.match(lines[n])), len(lines))
+    new = proposal_line(proposal)
+    at = next((n for n in range(head + 1, end) if re.match(r"\s*propuesta\s*=", lines[n])), None)
+    if at is not None:
+        lines[at] = new
+    else:
+        last = max((n for n in range(head + 1, end) if _KEY_LINE.match(lines[n])), default=head)
+        lines.insert(last + 1, new)
+    result = "\n".join(lines) + ("\n" if text.endswith("\n") else "")
+    parse(result)
+    return result

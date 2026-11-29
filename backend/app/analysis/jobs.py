@@ -39,6 +39,8 @@ from app.db import connect, session
 from app.github.store import GithubAccountStore
 
 log = logging.getLogger(__name__)
+# Igual que app.projects.reglas_auto.PROPOSAL (no se importa arriba: reglas_auto importa la app entera)
+PROPOSAL_TASK = "propuesta"
 # "Indexando para el asistente" en fake.JOB_STEPS
 INDEX_STEP = 11
 # Cada cuánto el proceso que corre un job renueva su latido y revisa si lo cancelaron desde otro worker
@@ -442,6 +444,9 @@ class JobManager:
             return None
         if not document:
             return None
+        if document == reglas_auto.PROPOSAL:
+            self._emit(job, {"type": "log", "line": "  reglas: el repo no trae reglas ni documento de requisitos; te propongo unas mientras se analiza"})
+            return asyncio.create_task(asyncio.to_thread(reglas_auto.run_proposal, settings, job.repo_id, job.name, job.user_id), name=document)
         self._emit(job, {"type": "log", "line": f"  reglas: el repo no trae reglas; las saco de {document} con IA mientras se analiza"})
         # El nombre de la tarea es el documento: el paso 10 lo menciona
         return asyncio.create_task(asyncio.to_thread(reglas_auto.run, settings, job.repo_id, job.name, job.user_id, document), name=document)
@@ -474,13 +479,17 @@ class JobManager:
                         # El proyecto no tenía reglas al empezar: las únicas son las que se están sacando del documento (borradores,
                         # aunque la lectura termine antes de este paso). Sin esto decía «sin reglas declaradas»
                         summary = (
+                            "  reglas propuestas por el programa: se comprueban cuando confirmes que aplican a tu sistema "
+                            "(Configuración → Reglas)"
+                            if rules_task.get_name() == PROPOSAL_TASK else
                             f"  reglas sacadas de {rules_task.get_name()}: entran en borrador y se comprueban desde el próximo análisis, "
                             "cuando las apruebes («Preparar todo» en Configuración → Reglas)"
                         )
                 self._finish_step(job, summary)
             if rules_task:
                 if not rules_task.done():
-                    self._emit(job, {"type": "log", "line": "  reglas: terminando de leer el documento de requisitos…"})
+                    waiting = "proponer las reglas" if rules_task.get_name() == PROPOSAL_TASK else "leer el documento de requisitos"
+                    self._emit(job, {"type": "log", "line": f"  reglas: terminando de {waiting}…"})
                 self._emit(job, {"type": "log", "line": (await rules_task).line})
             num, score = _save_report(settings, job)
             job.status = "done"

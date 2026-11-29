@@ -93,6 +93,35 @@ export interface RulePreview {
   quote_ok?: boolean | null
   /** 'programa' = la aprobó el programa solo (se revierte en un clic); null = el equipo */
   approved_by?: 'programa' | null
+  /** 'propuesta' = la propuso el programa porque el repo no traía requisitos (docs/AGENTE_REGLAS_SIN_DOCUMENTO.md) */
+  origin?: 'propuesta' | null
+  /** Tema con que se agrupa en pantalla («Citas») */
+  topic?: string | null
+  /** Propuesta y nadie ha dicho todavía que aplica */
+  unconfirmed?: boolean
+}
+
+/** De qué trata el sistema según la persona (o lo que supuso el programa si `confirmed` es false) */
+export interface ProposalView {
+  services: string[]
+  roles: string[]
+  charges: boolean | null
+  confirmed: boolean
+}
+
+export interface ServiceOption {
+  key: string
+  label: string
+  emoji: string
+}
+
+/** GET /reglas/propuesta: lo que necesita la tarjeta «Te propongo unas reglas» */
+export interface ProposalOptions {
+  services: ServiceOption[]
+  current: ProposalView | null
+  detected_roles: string[]
+  can_propose: boolean
+  reason: string | null
 }
 
 export type RuleKind = 'datos' | 'flujo' | 'calculo' | 'permisos' | 'auditoria' | 'integracion' | 'proceso'
@@ -131,6 +160,8 @@ export interface RulesValidation {
   error: string | null
   project: string | null
   rules: RulePreview[]
+  /** Reglas propuestas sin documento: lo que se supo del sistema (null si no son propuestas) */
+  proposal?: ProposalView | null
   /** `rutas` que no existen en el repositorio del proyecto (no impiden guardar) */
   warnings?: string[]
 }

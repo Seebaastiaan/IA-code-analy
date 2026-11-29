@@ -56,6 +56,10 @@ export const EP = {
     write: (projectId: string) => `/api/projects/${projectId}/reglas/redactar`,
     answer: (projectId: string, ruleId: string) => `/api/projects/${projectId}/reglas/${ruleId}/respuesta`,
     contradiction: (projectId: string) => `/api/projects/${projectId}/reglas/contradiccion`,
+    /** Reglas propuestas para un repo sin requisitos: GET (giros y lo que supone el programa) / POST (proponer o confirmar el giro) */
+    proposal: (projectId: string) => `/api/projects/${projectId}/reglas/propuesta`,
+    /** POST: «Sí, aplica» / «No aplica» a varias reglas propuestas de una vez */
+    confirm: (projectId: string) => `/api/projects/${projectId}/reglas/confirmar`,
     /** Mapa del proyecto (endpoints, modelos, roles) leído del código sin IA */
     map: (projectId: string) => `/api/projects/${projectId}/reglas/mapa`,
     /** Arnés de pruebas: GET / POST (proponer con IA) / PUT (editar) / DELETE */

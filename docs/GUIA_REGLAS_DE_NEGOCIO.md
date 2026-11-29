@@ -61,7 +61,7 @@ cumplidas según las 43 pruebas de su autor). Resultados en la sección 7.
 
 | Situación | Qué pasa | Qué hacer |
 |---|---|---|
-| **No hay documento de requisitos**, o solo está en Markdown, en el README o en una wiki | No se sacan reglas solas (solo se buscan PDF y Word). | Exporta el documento a PDF o Word y súbelo en Configuración; o escribe reglas una por una con «Escribe una regla con tus palabras». |
+| **No hay documento de requisitos**, o solo está en Markdown, en el README o en una wiki | Al analizar, el programa **propone** reglas según el giro del sistema (citas, inventario, ventas…) y la base CRUD. No se comprueba ninguna hasta que una persona dice «Sí, aplica» ([AGENTE_REGLAS_SIN_DOCUMENTO.md](AGENTE_REGLAS_SIN_DOCUMENTO.md)). | En Configuración → Reglas confirma el giro y toca «Sí, todas aplican» o quita las que no apliquen. Lo propio de tu negocio agrégalo con «Escribe una regla con tus palabras», o sube el documento en PDF o Word. |
 | **PDF escaneado** (imagen, sin texto) | Las citas quedan «sin comprobar» y nada se aprueba solo. | Usa un PDF con texto o un Word. |
 | **Necesita PostgreSQL, MongoDB, Redis u otro servicio** para arrancar | El entorno de pruebas no arranca: las reglas quedan «sin verificar». | Por ahora no tiene solución (paso 7 del plan: docker-compose). |
 | **Dependencias en una subcarpeta** sin marcador en la raíz | Las pruebas fallan al importar. | Limitación conocida (ver `repos-de-prueba.md`). |

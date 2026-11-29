@@ -1,6 +1,6 @@
 # Reglas de negocio para un repo que no las tiene
 
-Estado: propuesta, versión 2 (revisada contra el flujo actual). Continúa a
+Estado: construido en la rama `sprint-10` (pasos 1–8 y 10 de §6); falta medirlo con un repo nuevo y con una persona. Continúa a
 [PLAN_REGLAS_AUTOMATICO.md](PLAN_REGLAS_AUTOMATICO.md) y cierra el hueco de
 [GUIA_REGLAS_DE_NEGOCIO.md](GUIA_REGLAS_DE_NEGOCIO.md) §4 («No hay documento de requisitos»).
 
@@ -11,8 +11,8 @@ Contenido:
 3. [Huecos de la versión 1 y cómo se cierran](#3-huecos-de-la-versión-1-y-cómo-se-cierran)
 4. [Cómo encaja en el flujo de IA voy](#4-cómo-encaja-en-el-flujo-de-ia-voy)
 5. [Instrucciones para el agente](#5-instrucciones-para-el-agente) (cualquier IA puede seguirlas)
-6. [Plan de trabajo](#6-plan-de-trabajo)
-7. [Cómo sabremos que funciona](#7-cómo-sabremos-que-funciona)
+6. [Plan de trabajo y estado](#6-plan-de-trabajo-y-estado)
+7. [Resultados medidos](#7-resultados-medidos-gpt-6-luna-29112026)
 8. [Límites](#8-límites)
 
 ---
@@ -133,7 +133,6 @@ Lo que **no** cambia y se reutiliza tal cual:
 |---|---|
 | `mapa.py` | Entrada del agente: nombres de entidades, campos, roles, rutas, integraciones |
 | `reglas_importar.build_toml` | Arma el TOML con las reglas del agente |
-| `reglas_importar.second_pass` / `suspects` / `third_pass` | Encuentran reglas que chocan entre sí |
 | `reglas_importar.add_time_doubts` | Agrega las dudas de hora y fecha |
 | Dudas de sí o no y `business_rule_answers` | Confirmaciones y números; la respuesta se recuerda |
 | `RulesStore.save_upload` | Guarda las reglas en el proyecto, sin tocar el repo |
@@ -385,9 +384,9 @@ JSON con el **mismo esquema del importador** (`reglas_importar`), más `origen` 
 }
 ```
 
-- `origen`: `"crud"`, `"paquete"` o `"ficha"`. Nunca `"codigo"`.
+- `origen`: `"crud"` o `"paquete"`. Nunca `"codigo"`. (El programa lo cambia a `"propuesta"` al guardar.)
 - `tema`: la entidad, en español y en plural (Citas, Productos). Agrupa las reglas en la pantalla.
-- `fuente`: «Propuesta · Base CRUD», «Propuesta · Paquete <giro>» o «Propuesta · Lo que dijo el equipo».
+- `fuente`: la pone el programa («Propuesta · Base CRUD» o «Propuesta · Giro del sistema»).
 - `escenarios`: 1 o 2, con datos concretos y pequeños; prueba el caso que la regla prohíbe.
 - Sin `cita`: no hay documento del cual citar.
 
@@ -407,7 +406,7 @@ IA voy lo trata como propuesta: a **todas** sus reglas les pone la pregunta de c
 ### 1.1 <Título corto afirmativo>
 <La regla en una sola oración, con sus números.>
 Ejemplo: dado <cómo está el sistema>, cuando <pasa algo>, entonces <qué debe ocurrir>.
-Origen: Base CRUD | Paquete <giro> | Lo que dijo el equipo
+Origen: Base CRUD | Paquete <giro>
 Pregunta: ¿…? (Sí = …; No = …)        ← solo si falta un dato
 
 ## 2. <Tema 2>
@@ -430,45 +429,58 @@ No pongas nombres de personas ni correos.
 
 ---
 
-## 6. Plan de trabajo
+## 6. Plan de trabajo y estado
 
-Cada paso funciona solo y se puede entregar por separado.
+| # | Paso | Estado |
+|---|---|---|
+| 1 | **Formato:** `origen = "propuesta"` y `tema` válidos en cada regla; `[proyecto].propuesta = { giro, roles, cobra, confirmada }` guarda lo que dijo la persona. Cada regla propuesta lleva `reglas.CONFIRM_DOUBT` | hecho (`analyses/reglas.py`, `build_toml`) |
+| 2 | **«No» quita la regla** (`reglas.remove_rule`) y la respuesta queda en `business_rule_answers`; «Sí» solo cierra la pregunta, sin nota en la descripción. Esta pregunta se recuerda solo con el **mismo título**: con títulos parecidos («Un cliente…» / «Un profesional… no tiene dos citas») la memoria normal las confundía | hecho (`reglas_respuestas.close`, `apply`) |
+| 3 | **Giro sin IA** por los nombres de modelos, tablas, campos y rutas (palabra completa o su plural; con «empieza con» «consultar» contaba como salud) | hecho: acierta `reservas_demo` (📅) e `inventario_demo` (📦). `f1-pitwall` no está en este equipo: falta medirlo |
+| 4 | **El agente** (`projects/reglas_propuestas.py`): prompt de §5, solo el paquete del giro elegido, salida en JSON → `build_toml`. Máximo 25 reglas, agrupadas por tema | hecho. **Sin** las pasadas de contradicciones del importador: las reglas son normas generales y cada una se confirma; serían 2 llamadas más a la IA por nada |
+| 5 | **Al analizar** (`reglas_auto.pending_document` devuelve `PROPOSAL`): propone con el giro adivinado, sin confirmar | hecho; línea en la terminal «te propuse N reglas» |
+| 6 | **Pantalla** (`ProposalCard.tsx`): giro con botones grandes y dibujos, quién lo usa, si cobra; reglas por tema con «Sí, todas aplican» / «Ver una por una»; «¿Me equivoqué de giro? Cambiarlo» | hecho. Falta probarla con una persona (§7) |
+| 7 | **Documento real después:** «Tu repositorio ahora trae X: puedes sacar las reglas de ahí» y el botón «Sacar reglas de X» de siempre | hecho (texto en «De dónde vienen las reglas») |
+| 8 | **Mensajes:** «Tú confirmaste esta regla: el código tiene que seguirla» en el reporte; «Preparar todo» dice «Primero dime qué reglas propuestas aplican» | hecho |
+| 9 | **Camino externo** (`docs/Requisitos_propuestos.md` en el repo) | **pendiente**: el camino de la app cubre a todos; esto solo sirve a gente técnica |
+| 10 | Guías | hecho (`GUIA_REGLAS_DE_NEGOCIO.md` §4) |
 
-| # | Paso | Archivos | Listo cuando |
-|---|---|---|---|
-| 1 | **Formato:** `origen = "propuesta"` válido en el TOML (`V2_FIELDS`), y `build_toml` lo escribe. Las reglas con origen propuesta llevan la duda fija «¿Tu sistema debe cumplir esta regla? (Sí = se comprueba; No = se quita)» | `analyses/reglas.py`, `projects/reglas_importar.py` | Un TOML con `origen` pasa el validador; «Preparar todo» no aprueba sola ninguna regla propuesta sin confirmar |
-| 2 | **«No» quita la regla:** al contestar «No» a la duda de confirmación, la regla sale del proyecto y la respuesta queda en `business_rule_answers` | `projects/reglas_respuestas.py`, `projects/reglas.py` | Proponer de nuevo no regresa la regla quitada |
-| 3 | **Giro sugerido sin IA:** con el mapa, adivinar el giro por los nombres de entidades y rutas (`cita`, `reserva` → 📅; `producto`, `stock` → 📦…). Si no hay ninguno claro: ❓ | módulo nuevo `projects/reglas_propuestas.py` | Acierta el giro de `reservas-demo`, `inventario-demo` y `f1-pitwall` |
-| 4 | **El agente:** prompt = §5; entrada = mapa + ficha; salida = JSON de §5.8 → `build_toml` → `add_time_doubts` → revisión de choques (`second_pass`, `suspects`, `third_pass`) → `save_upload`. Máximo 25 reglas | `projects/reglas_propuestas.py` | Con el mismo repo y la misma ficha salen reglas parecidas en 3 corridas |
-| 5 | **Al analizar:** en `reglas_auto`, si no hay TOML, ni reglas guardadas, ni documento, y el mapa reconoce el framework → proponer con el giro adivinado. Una línea en la terminal: «reglas: tu proyecto no traía reglas; te propuse 18. Confírmalas en Configuración → Reglas» | `projects/reglas_auto.py` | Analizar un repo sin documento deja reglas propuestas, sin que nadie toque nada |
-| 6 | **Pantalla:** tarjeta de giro (§2, pasos 2 y 3) y reglas por tema con «Sí, todas aplican» y «Ver una por una». Cambiar el giro vuelve a proponer | frontend, Configuración → Reglas | Una persona que no usa computadora confirma todo sin escribir (prueba con alguien así, §7) |
-| 7 | **Documento real después:** si el repo ahora trae PDF o Word y las reglas guardadas son propuestas → aviso «¿Usarlo en lugar de las reglas propuestas?» | `projects/reglas.py`, frontend | El aviso sale solo en ese caso |
-| 8 | **Mensajes:** en el reporte, regla propuesta y confirmada que no se cumple → «Tú confirmaste esta regla: el código tiene que seguirla». Chip «Propuesta por IA» en la tabla | `reports/reglas.py`, frontend | No aparece «el documento manda» en reglas sin documento |
-| 9 | **Camino externo:** `find_documents` acepta `docs/Requisitos_propuestos.md` (solo ese nombre) y sus reglas entran con origen propuesta | `projects/reglas_importar.py` | Un repo con ese archivo da las mismas pantallas que el camino de la app |
-| 10 | **Guías:** actualizar `GUIA_REGLAS_DE_NEGOCIO.md` §4 y `guia-usuario.md` | `docs/` | La fila «No hay documento de requisitos» dice qué hace ahora el programa |
+Endpoints nuevos: `GET`/`POST /api/projects/{id}/reglas/propuesta` (giros y lo que supone el programa / confirmar o
+cambiar el giro: si no cambió, no se llama a la IA) y `POST /api/projects/{id}/reglas/confirmar` (`ids` + `si`/`no`).
+Pruebas: `backend/tests/test_reglas_propuestas.py` (14) y `frontend/tests/unit/steps.test.ts`.
 
-Orden sugerido: 1 → 2 → 3 → 4 → 5 (ya sirve de punta a punta) → 6 → 8 → 7 → 9 → 10.
+### Huecos que salieron al construirlo
+
+| # | Hueco | Cómo quedó |
+|---|---|---|
+| 16 | El mapa le pasaba a la IA **qué rol entra a cada ruta** y si pide sesión. Salieron reglas como «Solo el gerente consulta la auditoría»: copiadas del código, siempre se cumplirían | Ya no se le pasan. Los permisos salen del nombre del rol y del giro («un cajero cobra pero no cambia precios») y cada uno lleva su pregunta de sí o no |
+| 17 | La base CRUD no traía el bloqueo por intentos fallidos ni la bitácora con valor anterior y nuevo; el paquete de inventario no decía cómo se calcula el costo | Agregados, con su número de ejemplo y su pregunta |
+| 18 | `mapa.build` se cae (`KeyError: 'app'`) si el repo tiene `app.py` **y** una carpeta `app/` | Error que ya existía; **sin corregir**. Afecta también al arnés y a las pruebas de esos repos |
+| 19 | Todas las reglas de permisos salen con pregunta: en inventario, 10 de 25 | Aceptable (son de sí o no), pero es la pantalla más larga: medirlo con una persona |
 
 ---
 
-## 7. Cómo sabremos que funciona
+## 7. Resultados medidos (GPT-6 Luna, 29/11/2026)
 
-**Con los repos de prueba.** Correr el agente en `reservas-demo` e `inventario-demo` como si no tuvieran documento,
-y comparar con su `referencia/reglas_negocio.toml`:
+Script: `medir.py` de la sesión (propone para los dos demos sin su documento y lista la referencia al lado). Una sola
+corrida por repo.
 
-| Qué medir | Meta |
-|---|---|
-| Giro adivinado (paso 3) | Correcto en los 3 repos de prueba |
-| Reglas reales que encontró | Al menos la mitad |
-| Reglas rotas a propósito que encontró (4 en reservas, 5 en inventario) | Al menos la mitad |
-| Reglas propuestas que no aplican | Menos de 1 de cada 4 |
-| Reglas que salieron del código (§5.1) | Ninguna |
+| Qué medir | Meta | `reservas_demo` | `inventario_demo` |
+|---|---|---|---|
+| Giro adivinado | correcto | 📅 Citas ✓ | 📦 Inventario ✓ |
+| Reglas reales que encontró | ≥ ½ | ~11 de 15 | ~10 de 18 |
+| Reglas rotas a propósito que encontró | ≥ ½ | 4 de 4 | 5 de 5 |
+| Reglas que salieron del código | 0 | 0 (tras el hueco 16) | 0 (tras el hueco 16) |
+| Reglas propuestas | ≤ 25 | 25 | 25 |
 
-Script: agregar el modo «sin documento» a `backend/scripts/medir_preparar.py` y anotar el resultado en
-`BITACORA_REGLAS_AUTOMATICAS.md`.
+Lo que **no** encuentra, y no debe: lo propio de ese negocio (anticipo del 30 %, clientes premium, recordatorio un día
+antes, PEPS, unidad base). Eso solo sale si la persona lo escribe con «Escribe una regla con tus palabras».
 
-**Con una persona.** Sentar a alguien que casi no usa computadora frente al paso 6, sin ayuda. Está bien si confirma
-el giro y las reglas en menos de 5 minutos y sin preguntar qué hacer. Anotar en qué pantalla dudó.
+**Cuidado con estos números:** los paquetes se ajustaron viendo estos dos demos (hueco 17), así que pueden estar
+inflados. Antes de darlo por bueno hay que medir con un repo que nadie haya visto, y correr «Preparar todo» completo
+sobre las reglas propuestas (aquí solo se midió qué reglas propone, no si sus pruebas las detectan).
+
+**Con una persona:** pendiente. Sentar a alguien que casi no usa computadora frente a Configuración → Reglas, sin
+ayuda. Está bien si confirma el giro y las reglas en menos de 5 minutos y sin preguntar qué hacer.
 
 ---
 

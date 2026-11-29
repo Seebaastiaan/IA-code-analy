@@ -6,6 +6,7 @@ import { cn } from '@/shared/utils/cn'
 import { projectRulesQuery, RULES_FILENAME, rulesApi } from '../api/rules.api'
 import type { DoubtAnswer, ProjectRules, RuleApproval, RulePreview } from '../types'
 import { saveText } from '../utils/rules'
+import { isConfirmation } from '../utils/steps'
 
 const KIND_LABEL: Record<string, string> = {
   datos: 'Datos',
@@ -43,7 +44,8 @@ function Row({ rule, open, selected, editable, busy, onToggle, onSelect, onResol
   onAnswer: (doubt: string, answer: DoubtAnswer) => void
   onRevert: () => void
 }) {
-  const doubts = rule.doubts ?? []
+  // La de confirmación de las reglas propuestas se contesta en su propia tarjeta
+  const doubts = (rule.doubts ?? []).filter((d) => !isConfirmation(d))
   const scenarios = rule.scenarios ?? []
   return (
     <li className="py-2.5">

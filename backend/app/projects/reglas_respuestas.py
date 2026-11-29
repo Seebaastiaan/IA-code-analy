@@ -87,11 +87,42 @@ def _semantic(memory: list[dict], pending: list[tuple[str, str]], embed: Embed) 
     return out
 
 
+def is_confirmation(doubt: str) -> bool:
+    """La duda que el programa pone a cada regla propuesta sin documento (docs/AGENTE_REGLAS_SIN_DOCUMENTO.md)."""
+    return _fold(doubt) == _fold(reglas.CONFIRM_DOUBT)
+
+
+def remembered_confirmation(memory: list[dict], title: str) -> dict | None:
+    """
+    La respuesta guardada a «¿Tu sistema debe cumplir esta regla?» de una regla con este MISMO título (sin acentos ni
+    mayúsculas). Aquí no se tolera un título parecido: «Un cliente no tiene dos citas…» y «Un profesional no tiene dos
+    citas…» se parecen mucho y son reglas distintas.
+    """
+    for item in reversed(memory):
+        if is_confirmation(item["question"]) and _fold(item["title"]) == _fold(title):
+            return item
+    return None
+
+
+def close(text: str, rule: reglas.BusinessRule, doubt: str, answer: str) -> tuple[str, bool]:
+    """
+    (texto, ¿se quitó la regla?) tras contestar `doubt`. La de confirmación: «no» quita la regla y «sí» solo cierra la
+    duda (no hace falta anotar «sí aplica» en la descripción). Las demás: la respuesta va a la descripción.
+    """
+    left = [d for d in rule.doubts if d != doubt]
+    if is_confirmation(doubt):
+        if answer == "no":
+            return reglas.remove_rule(text, rule.id), True
+        return reglas.set_fields(text, rule.id, {"dudas": left}), False
+    return reglas.set_fields(text, rule.id, {"descripcion": with_note(rule.description, doubt, answer), "dudas": left}), False
+
+
 def apply(text: str, memory: list[dict], embed: Embed | None = None) -> tuple[str, list[str]]:
     """
     El texto con las dudas que el equipo ya contestó resueltas (la aclaración va en la descripción) y los avisos de lo que
     se contestó solo («RN-003: ya respondiste «…»: Sí»). Sin cambios si no hay nada que contestar. `embed` permite reconocer
-    la misma pregunta redactada distinto; si falla, se sigue solo con el texto.
+    la misma pregunta redactada distinto; si falla, se sigue solo con el texto. Una regla propuesta que el equipo ya dijo
+    que no aplica se quita otra vez.
     """
     if not memory:
         return text, []
@@ -100,10 +131,10 @@ def apply(text: str, memory: list[dict], embed: Embed | None = None) -> tuple[st
     pending: list[tuple[str, str, str]] = []
     for rule in rules:
         for doubt in rule.doubts:
-            match = remembered(memory, rule.title, doubt)
+            match = remembered_confirmation(memory, rule.title) if is_confirmation(doubt) else remembered(memory, rule.title, doubt)
             if match is not None:
                 found[(rule.id, doubt)] = match
-            else:
+            elif not is_confirmation(doubt):
                 pending.append((rule.id, rule.title, doubt))
     if pending and embed is not None:
         try:
@@ -113,15 +144,29 @@ def apply(text: str, memory: list[dict], embed: Embed | None = None) -> tuple[st
         except Exception:
             log.warning("No se pudieron comparar las dudas por significado; se usó solo el texto", exc_info=True)
     messages: list[str] = []
+    removed: list[str] = []
+    confirmed = 0
     for rule in rules:
+        confirm = next((found[(rule.id, d)] for d in rule.doubts if is_confirmation(d) and (rule.id, d) in found), None)
+        if confirm is not None and confirm["answer"] == "no":
+            removed.append(rule.id)
+            messages.append(f"{rule.id}: ya dijiste que «{rule.title}» no aplica a tu sistema; no la volví a proponer")
+            continue
         open_doubts, description = [], rule.description
         for doubt in rule.doubts:
             match = found.get((rule.id, doubt))
             if match is None:
                 open_doubts.append(doubt)
                 continue
+            if is_confirmation(doubt):
+                confirmed += 1
+                continue
             description = with_note(description, doubt, match["answer"])
             messages.append(f"{rule.id}: ya respondiste «{doubt}»: {answer_text(match['answer'])}")
         if len(open_doubts) != len(rule.doubts):
             text = reglas.set_fields(text, rule.id, {"descripcion": description, "dudas": open_doubts})
+    for rid in removed:
+        text = reglas.remove_rule(text, rid)
+    if confirmed:
+        messages.append(f"{confirmed} regla{'s' if confirmed != 1 else ''} ya la{'s' if confirmed != 1 else ''} habías confirmado antes")
     return text, messages

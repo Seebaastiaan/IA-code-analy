@@ -492,11 +492,15 @@ def rule_doubts(r: dict) -> list[str]:
     return list(dict.fromkeys(d for d in (_clean(x, reglas.MAX_DOUBT) for x in r.get("dudas") or [] if isinstance(x, str)) if d))[: reglas.MAX_DOUBTS]
 
 
-def build_toml(project: str, source: str, rules: list[dict], contradictions: list[tuple[int, int, str]] = ()) -> str:
+def build_toml(
+    project: str, source: str, rules: list[dict], contradictions: list[tuple[int, int, str]] = (), proposal: reglas.Proposal | None = None
+) -> str:
     """
     `reglas_negocio.toml` v2 con las reglas en orden (RN-001…), en borrador, con su tipo, fuente, dudas y escenarios, y
     los textos ya recortados. `contradictions` = (posición, posición, motivo), desde 0: cada regla del par lleva
     `# CONTRADICCIÓN …`, y el archivo no es válido hasta que el equipo deje una (reglas._check_marked_contradictions).
+    Con `proposal` son reglas propuestas sin documento (app.projects.reglas_propuestas): se anota en [proyecto] y cada
+    regla puede traer `origen` y `tema`.
     """
     q = reglas._toml_str
     out = [
@@ -517,6 +521,10 @@ def build_toml(project: str, source: str, rules: list[dict], contradictions: lis
         f"nombre  = {q(_clean(project, reglas.MAX_TITLE) or 'Mi proyecto')}",
         "formato = 2",
     ]
+    if proposal is not None:
+        out[1] = "# Propuestas por IA voy porque el repo no traía requisitos: confirma cada regla («¿Tu sistema debe cumplir esta"
+        out[2] = "# regla?»). Solo las que confirmes se comprueban."
+        out.append(reglas.proposal_line(proposal))
     for n, r in enumerate(rules, start=1):
         out.append("")
         out += [reglas.contradiction_comment(_rid(a), _rid(b), why) for a, b, why in contradictions if n - 1 in (a, b)]
@@ -528,6 +536,11 @@ def build_toml(project: str, source: str, rules: list[dict], contradictions: lis
         if r.get("tipo") in reglas.TYPES:
             out.append(f"tipo        = {q(r['tipo'])}")
         out.append('estado      = "borrador"')
+        if r.get("origen") in reglas.ORIGINS:
+            out.append(f"origen      = {q(r['origen'])}")
+        tema = _clean(r.get("tema"), reglas.MAX_TITLE)
+        if tema:
+            out.append(f"tema        = {q(tema)}")
         fuente = _clean(r.get("fuente"), reglas.MAX_TITLE)
         if fuente:
             out.append(f"fuente      = {q(fuente)}")
