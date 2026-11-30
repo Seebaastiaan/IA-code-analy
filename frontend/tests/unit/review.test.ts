@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GeneratedTest, RuleTestRow, RuleTestsView, StrengthStatus } from '@/features/rules/types'
-import { brokenCount, reviewItems } from '@/features/rules/utils/review'
+import { reviewPlan } from '@/features/rules/utils/review'
 
 const test = (verdict: 'cumple' | 'no_cumple' | 'prueba_rota', strength: StrengthStatus | null, extra: Partial<GeneratedTest> = {}): GeneratedTest => ({
   kind: 'prueba', tipo: 'datos', file: 'f.py', code: '', origin: 'ia', assumptions: [], endpoints: [], reason: null, model: null, errors: [], warnings: [],
@@ -18,15 +18,15 @@ const row = (id: string, t: GeneratedTest | null, cross: 'coincide' | 'discrepa'
 
 const view = (rules: RuleTestRow[]) => ({ rules }) as RuleTestsView
 
-describe('reviewItems', () => {
-  it('un «no se cumple» de una regla que el repo ya prueba no se recomienda aprobar (f1-pitwall)', () => {
-    const [item] = reviewItems(view([{ ...row('RN-001', test('no_cumple', null), 'coincide'), repo_tests: 3 }]))
-    expect(item.recommended).toBe(false)
-    expect(item.why).toEqual(['El repositorio trae 3 pruebas propias de esta regla: compara con su resultado en el análisis'])
+describe('reviewPlan', () => {
+  it('un «no se cumple» de una regla que el repo ya prueba avisa que compare con sus pruebas (f1-pitwall)', () => {
+    const { decisions } = reviewPlan(view([{ ...row('RN-001', test('no_cumple', null), 'coincide'), repo_tests: 3 }]))
+    expect(decisions).toHaveLength(1)
+    expect(decisions[0].notes).toEqual(['El repositorio trae 3 pruebas propias de esta regla: compara con su resultado en el análisis.'])
   })
 
-  it('lista solo las pruebas sin aprobar que dieron un resultado, con el motivo en palabras', () => {
-    const items = reviewItems(
+  it('separa lo que decide una persona de lo que el programa arregla solo', () => {
+    const plan = reviewPlan(
       view([
         row('RN-001', test('cumple', 'parcial'), 'coincide'),
         row('RN-002', test('no_cumple', null), 'discrepa'),
@@ -36,24 +36,24 @@ describe('reviewItems', () => {
         row('RN-006', test('cumple', 'fuerte'), 'sin_revisar'),
       ]),
     )
-    expect(items.map((i) => i.row.id)).toEqual(['RN-001', 'RN-002', 'RN-006'])
-    const [floja, falla, sinLeer] = items
-    // Floja: no conviene aprobarla, «Volver a preparar» la reescribe
-    expect(floja.why).toEqual(['Siguió pasando con 2 de 3 cambios al código: puede que no compruebe la regla'])
-    expect(floja.recommended).toBe(false)
-    expect(floja.advice).toContain('Volver a preparar')
-    // Falla y la lectura del código dice lo contrario: se muestra el fallo para decidir
+    // Floja: no se le pregunta a nadie, «Arreglarlas» la reescribe
+    expect(plan.weak.map((r) => r.id)).toEqual(['RN-001'])
+    expect(plan.decisions.map((d) => d.row.id)).toEqual(['RN-002', 'RN-006'])
+    const [falla, sinLeer] = plan.decisions
+    // Falla y la lectura del código dice lo contrario: se muestra el fallo y una pregunta del negocio
     expect(falla.passes).toBe(false)
-    expect(falla.failure).toBe('assert 200 == 409')
-    expect(falla.why).toEqual(['La IA leyó el código y cree que la regla sí está'])
-    expect(falla.recommended).toBe(false)
-    // Fuerte, pero sin segunda opinión: se puede aprobar
-    expect(sinLeer.why).toEqual(['Falta la segunda opinión (la IA no respondió)'])
-    expect(sinLeer.recommended).toBe(true)
+    expect(falla.finding).toBe('La prueba encontró esto: assert 200 == 409')
+    expect(falla.question).toBe('¿Eso es lo que pide el documento?')
+    expect([falla.yes, falla.no]).toEqual(['Sí, es un error del código', 'No, la prueba se equivocó'])
+    expect(falla.notes).toEqual(['La IA leyó el código y cree que la regla sí está implementada.'])
+    // Pasa, pero sin segunda opinión
+    expect(sinLeer.passes).toBe(true)
+    expect(sinLeer.finding).toBe('La prueba dice que se cumple, pero no se pudo confirmar con una segunda revisión.')
+    expect(sinLeer.question).toBe('¿El resultado te parece correcto?')
+    expect([plan.broken, plan.missing, plan.ready]).toEqual([1, 1, 1])
   })
 
-  it('cuenta aparte las pruebas que no pudieron preparar su caso', () => {
-    expect(brokenCount(view([row('RN-004', test('prueba_rota', null), 'sin_revisar'), row('RN-001', test('cumple', 'fuerte'), 'coincide')]))).toBe(1)
-    expect(reviewItems(undefined)).toEqual([])
+  it('sin pruebas no hay nada que revisar', () => {
+    expect(reviewPlan(undefined)).toEqual({ decisions: [], weak: [], broken: 0, missing: 0, ready: 0 })
   })
 })
