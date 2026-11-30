@@ -654,7 +654,12 @@ class _Builder:
                     key = self.router_key(m, var)
                     if key is None:
                         continue
-                    info = self.by_name[key[0]].routers[key[1]]
+                    # El router propio se lee de este módulo y no por su nombre: con `app.py` y una carpeta `app/` los
+                    # dos se llaman «app» y `by_name` guarda solo el paquete (el que gana en Python al importar)
+                    owner = m if key[0] == m.name else self.by_name.get(key[0])
+                    info = owner.routers.get(key[1]) if owner else None
+                    if info is None:
+                        continue
                     kind = info[0]
                     path = _str(dec.args[0]) if dec.args else _str(_kw(dec, "path") or _kw(dec, "rule"))
                     if path is None:

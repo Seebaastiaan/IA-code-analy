@@ -7,15 +7,34 @@ IA voy analiza la calidad de proyectos **Python** en GitHub y da un score de 0 a
 
 ## 1. Iniciar sesión
 
-1. Abre la app y pulsa **Continuar con GitHub**.
-2. Autoriza a IA voy (solo la primera vez). Pide acceso a tus repos para poder analizar también los privados.
-3. Entras al **Tablero**. Tu primer inicio de sesión crea tu equipo personal ("Equipo de …").
+1. Abre la app y lee el **aviso de privacidad**. Toca **Acepto** para seguir (ver abajo).
+2. Pulsa **Continuar con GitHub**. Mientras no aceptes el aviso, este botón está apagado.
+3. Autoriza a IA voy (solo la primera vez). Pide acceso a tus repos para poder analizar también los privados.
+4. Entras al **Tablero**. Tu primer inicio de sesión crea tu equipo personal ("Equipo de …").
 
 IA voy nunca ve tu contraseña de GitHub; el permiso se puede revocar en GitHub → Settings → Applications.
 
+### Aviso de privacidad
+
+IA voy usa la inteligencia artificial de **otras empresas** (una API de terceros) para revisar tu código y contestar tus
+preguntas. El aviso dice a cuáles: hoy **OpenAI** (GPT-6 Luna, la principal) y, de respaldo, **Google Gemini** y **Groq**.
+Les manda:
+
+- partes del código de tus repositorios (los archivos que se revisan o se corrigen);
+- tus documentos de requisitos (PDF o Word) y las reglas de negocio del proyecto;
+- lo que le preguntas al asistente.
+
+Esas empresas usan y guardan los datos **según sus propias políticas de privacidad**, no las de IA voy.
+
+- **Acepto**: se guarda en tu navegador y no se vuelve a preguntar. Si el aviso cambia, sale otra vez y hay que aceptarlo
+  de nuevo (tu sesión se cierra para que lo leas).
+- **No acepto**: no puedes entrar. Sin mandar el código a esos servicios IA voy no puede revisarlo.
+- El servidor también lo revisa: sin aceptar el aviso no deja iniciar sesión, aunque se intente por fuera de la pantalla.
+  Guarda qué versión del aviso aceptaste y cuándo.
+
 ## 2. Analizar un repositorio
 
-1. **Nuevo análisis** (menú o botón del tablero).
+1. **Nuevo preanálisis** (menú o botón del tablero).
 2. Elige un repo de la lista **Repositorios de @tu-usuario** (o escribe la URL `https://github.com/equipo/proyecto`) y
    la **rama**.
 3. Revisa los **analizadores** (al menos uno por categoría) y las opciones:
@@ -60,7 +79,7 @@ parámetros**. También puedes **Cancelar** un análisis en curso.
 - Si la IA recomienda una corrección automática, aparece el botón para aplicarla.
 - El encabezado del chat indica el modelo que respondió (si el principal está saturado responde uno de respaldo).
 
-> Para responder, el código del repositorio se envía al proveedor de IA (Google Gemini; Groq como respaldo).
+> Para responder, partes del código del repositorio se envían al proveedor de IA (OpenAI; Gemini y Groq de respaldo), como dice el [aviso de privacidad](#aviso-de-privacidad).
 
 ## 6. Tablero y comparativa
 
@@ -104,5 +123,7 @@ Al unirse, los repos, reportes y la configuración son compartidos por todo el e
 |---|---|
 | ¿Por qué cambió mi score sin re-analizar? | Ignoraste una regla, cambiaste los pesos, excluiste una ruta o corregiste algo en el editor |
 | ¿Qué significa "(simulado)"? | Ese análisis corrió sin sandbox: pip-audit, pytest y coverage no se ejecutaron de verdad |
-| No veo mis repos de GitHub | Pulsa **Volver a conectar GitHub** en Nuevo análisis (el permiso se revocó o venció) |
+| No veo mis repos de GitHub | Pulsa **Volver a conectar GitHub** en Nuevo preanálisis (el permiso se revocó o venció) |
 | El asistente dice "Sin configurar" | El servidor no tiene la clave de la API de IA |
+| El botón **Continuar con GitHub** está apagado | Primero toca **Acepto** en el aviso de privacidad |
+| Me sacó de la sesión y me pide aceptar el aviso otra vez | El aviso cambió: léelo y acéptalo para seguir |

@@ -48,9 +48,20 @@ def model_label(model: str) -> str:
     return " ".join(part.capitalize() for part in parts)
 
 
+def chain(s: Settings) -> list[tuple[str, str]]:
+    """Modelos configurados en orden de preferencia: (proveedor, modelo). También lo usa el aviso de privacidad."""
+    models = [("openai", s.openai_model)] if s.openai_api_key else []
+    if s.gemini_api_key:
+        gemini = [s.gemini_model] + [m.strip() for m in s.gemini_fallback_models.split(",") if m.strip()]
+        models += [("gemini", m) for m in dict.fromkeys(gemini)]
+    if s.groq_api_key:
+        models.append(("groq", s.groq_model))
+    return models
+
+
 def model_labels(settings: Settings) -> tuple[str, str | None]:
     """(modelo principal, primer respaldo o None), como los muestra el frontend."""
-    labels = [GROQ_LABEL if provider == "groq" else model_label(model) for provider, model in LLM(settings).chain()]
+    labels = [GROQ_LABEL if provider == "groq" else model_label(model) for provider, model in chain(settings)]
     return (labels[0] if labels else model_label(settings.openai_model)), (labels[1] if len(labels) > 1 else None)
 
 
@@ -172,14 +183,7 @@ class LLM:
 
     def chain(self) -> list[tuple[str, str]]:
         """Modelos en orden de preferencia: (proveedor, modelo)."""
-        s = self.settings
-        models = [("openai", s.openai_model)] if s.openai_api_key else []
-        if s.gemini_api_key:
-            gemini = [s.gemini_model] + [m.strip() for m in s.gemini_fallback_models.split(",") if m.strip()]
-            models += [("gemini", m) for m in dict.fromkeys(gemini)]
-        if s.groq_api_key:
-            models.append(("groq", s.groq_model))
-        return models
+        return chain(self.settings)
 
     def _post(self, url: str, headers: dict, body: dict, provider: str) -> httpx.Response:
         """

@@ -340,6 +340,13 @@ CREATE TABLE IF NOT EXISTS repo_index (
 
 # Columnas agregadas después de crear la tabla: se añaden a las bases de datos existentes
 MIGRATIONS = {
+    # Aviso de privacidad (app.privacidad): qué versión aceptó cada persona y cuándo (la última vez que entró)
+    "users": {
+        "privacy_version": "TEXT",
+        "privacy_accepted_at": "TEXT",
+    },
+    # La versión del aviso que se aceptó al pedir el inicio de sesión; el callback la comprueba
+    "oauth_states": {"privacy_version": "TEXT"},
     "code_chunks": {"model": "TEXT NOT NULL DEFAULT ''"},
     "reports": {
         "coverage_total": "REAL NOT NULL DEFAULT -1",

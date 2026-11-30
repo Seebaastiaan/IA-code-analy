@@ -447,7 +447,8 @@ class JobManager:
         if document == reglas_auto.PROPOSAL:
             self._emit(job, {"type": "log", "line": "  reglas: el repo no trae reglas ni documento de requisitos; te propongo unas mientras se analiza"})
             return asyncio.create_task(asyncio.to_thread(reglas_auto.run_proposal, settings, job.repo_id, job.name, job.user_id), name=document)
-        self._emit(job, {"type": "log", "line": f"  reglas: el repo no trae reglas; las saco de {document} con IA mientras se analiza"})
+        how = "" if reglas_auto.importar.is_proposed(document) else " con IA"
+        self._emit(job, {"type": "log", "line": f"  reglas: el repo no trae reglas; las saco de {document}{how} mientras se analiza"})
         # El nombre de la tarea es el documento: el paso 10 lo menciona
         return asyncio.create_task(asyncio.to_thread(reglas_auto.run, settings, job.repo_id, job.name, job.user_id, document), name=document)
 

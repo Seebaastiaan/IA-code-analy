@@ -10,8 +10,11 @@ from app.config import Settings, get_settings
 from app.github import deps
 from app.github.client import GithubAuthError, GithubError, GithubUser, TokenGrant
 from app.main import create_app
+from app.privacidad import PRIVACY_VERSION
 
 GH_TOKEN = "gho_secreto123"
+# Lo que manda la pantalla de inicio de sesión cuando la persona acepta el aviso de privacidad
+AUTHORIZE = {"privacy_notice": PRIVACY_VERSION}
 
 
 class FakeGithub:
@@ -135,7 +138,7 @@ def anon(settings, fake, cloner):
 
 def login(client: TestClient) -> dict:
     """Recorre el login con GitHub y deja el token de sesión en el cliente."""
-    state = client.post("/api/auth/github/authorize").json()["state"]
+    state = client.post("/api/auth/github/authorize", json=AUTHORIZE).json()["state"]
     res = client.post("/api/auth/github/callback", json={"code": "buen-code", "state": state})
     assert res.status_code == 200, res.text
     body = res.json()

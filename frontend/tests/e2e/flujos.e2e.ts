@@ -31,7 +31,7 @@ test('1 · analizar un repositorio y abrir su reporte', async ({ page }) => {
   test.slow()
   await page.goto('/dashboard')
   await expect(page.getByRole('heading', { name: 'Resumen del equipo' })).toBeVisible()
-  await page.getByRole('main').getByRole('link', { name: 'Nuevo análisis' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'Nuevo preanálisis' }).click()
 
   await page.getByLabel('URL del repositorio').fill('https://github.com/equipo/api-pagos')
   await page.getByLabel('Rama').fill('main')
@@ -619,4 +619,26 @@ test('reglas de negocio: «Preguntas para ti» junta las dudas de todas las regl
   await expect(page.getByRole('button', { name: /^Paso 3:/ })).toHaveAttribute('aria-current', 'step')
   // Sin preguntas, lo siguiente es «Preparar todo» (aprueba solo los borradores sin dudas)
   await expect(page.getByRole('status').filter({ hasText: 'Siguiente:' })).toContainText('Pulsa «Preparar todo»: aprueba')
+})
+
+test('aviso de privacidad: sin aceptarlo no se puede iniciar sesión', async ({ page }) => {
+  await page.goto('/dashboard')
+  await page.getByRole('button', { name: /Ana López/ }).click()
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+
+  const github = page.getByRole('button', { name: /Continuar con GitHub/ })
+  await expect(page.getByRole('heading', { name: /aviso de privacidad/ })).toBeVisible()
+  await expect(page.getByText(/OpenAI: GPT-6 Luna/)).toBeVisible()
+  await expect(github).toBeDisabled()
+
+  await page.getByRole('button', { name: 'No acepto' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Sin aceptar el aviso no puedes usar IA voy' })).toBeVisible()
+  await expect(github).toBeDisabled()
+
+  await page.getByRole('button', { name: 'Acepto', exact: true }).click()
+  await expect(github).toBeEnabled()
+  await github.click()
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByRole('heading', { name: 'Resumen del equipo' })).toBeVisible()
 })

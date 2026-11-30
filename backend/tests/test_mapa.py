@@ -159,6 +159,34 @@ def test_sintaxis_de_python_314_se_lee(tmp_path):
     assert mp.warnings == ["1 archivo(s) de Python no se pudieron leer (error de sintaxis)."]
 
 
+def test_app_py_y_carpeta_app_juntos(tmp_path):
+    # docs/AGENTE_REGLAS_SIN_DOCUMENTO.md, hueco 18: los dos módulos se llaman «app» y el mapa se caía (KeyError: 'app')
+    root = write(tmp_path, {
+        "requirements.txt": "fastapi\n",
+        "app.py": """
+            from fastapi import FastAPI
+            from app.rutas import router
+            app = FastAPI()
+            app.include_router(router, prefix="/api")
+            @app.get("/salud")
+            def salud():
+                return {"ok": True}
+        """,
+        "app/__init__.py": "",
+        "app/rutas.py": """
+            from fastapi import APIRouter
+            router = APIRouter()
+            @router.post("/citas")
+            def crear_cita():
+                return {}
+        """,
+    })
+    mp = mapa.build(root)
+    assert mp.framework == "fastapi"
+    assert set(endpoints(mp)) == {"GET /salud", "POST /api/citas"}
+    assert endpoints(mp)["GET /salud"].function == "app:salud"
+
+
 # ───────────────────────── Flask ─────────────────────────
 
 

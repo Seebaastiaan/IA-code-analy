@@ -2,6 +2,7 @@ import { delay, http, HttpResponse, ws, type HttpResponseResolver, type PathPara
 import type { AnalyzeRequest } from '@/features/analysis/types'
 import type { ChatRequest } from '@/features/assistant/types'
 import type { GithubCallbackRequest } from '@/features/auth/types'
+import { DEFAULT_NOTICE, PRIVACY_VERSION } from '@/features/auth/utils/privacy'
 import type { DiffRequest } from '@/features/compare/types'
 import type { SaveFileRequest } from '@/features/editor/types'
 import type { FixRequest } from '@/features/findings/types'
@@ -45,8 +46,14 @@ const jobsSocket = ws.link(`${window.location.origin.replace(/^http/, 'ws')}/ws/
 
 export const handlers = [
   // ─── Auth ───
+  // Aviso de privacidad: igual que el backend, sin aceptar la versión vigente no se puede iniciar sesión
+  http.get(EP.auth.privacy, route(() => json(DEFAULT_NOTICE))),
   // Login con GitHub simulado: authorize vuelve directo a /github/callback sin pasar por GitHub
-  http.post(EP.auth.githubAuthorize, route(() => json(github.authorize()))),
+  http.post(EP.auth.githubAuthorize, route(async ({ request }) => {
+    const body = (await request.json().catch(() => null)) as { privacy_notice?: string } | null
+    if (body?.privacy_notice !== PRIVACY_VERSION) return fail(428, 'privacy_not_accepted', 'Para entrar primero lee y acepta el aviso de privacidad')
+    return json(github.authorize())
+  })),
   http.post(EP.auth.githubCallback, route(async ({ request }) => {
     const body = (await request.json()) as GithubCallbackRequest
     if (!github.consumeState(body.state)) return fail(400, 'invalid_state', 'El inicio de sesión expiró o no es válido. Vuelve a intentarlo.')
@@ -213,6 +220,11 @@ export const handlers = [
     return typeof done === 'string' ? fail(422, 'invalid_sentence', done) : json(done)
   })),
   http.post(EP.rules.testFixCode(':projectId', ':ruleId'), route(() => fail(409, 'fix_unavailable', 'La corrección del código con IA no está disponible en la demo'))),
+  // Reglas propuestas para repos sin requisitos: la demo no propone con IA. Sin estos, la petición se iba al backend
+  // real (proxy de Vite) y, si estaba levantado, respondía 401 con el token simulado y cerraba la sesión.
+  http.get(EP.rules.proposal(':projectId'), route(() => json({ services: [], current: null, detected_roles: [], can_propose: false, reason: null }))),
+  http.post(EP.rules.proposal(':projectId'), route(() => fail(409, 'proposal_unavailable', 'Proponer reglas con IA no está disponible en la demo'))),
+  http.post(EP.rules.confirm(':projectId'), route(() => fail(409, 'proposal_unavailable', 'Proponer reglas con IA no está disponible en la demo'))),
   http.post(EP.rules.answer(':projectId', ':ruleId'), route(async ({ request, params }) => {
     const { doubt, answer } = (await request.json()) as { doubt: string; answer: string }
     const done = rules.answerDoubt(params.projectId as string, params.ruleId as string, doubt, answer)

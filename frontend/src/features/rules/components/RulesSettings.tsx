@@ -4,7 +4,7 @@ import { toast } from '@/shared/hooks/useToast'
 import { Button, Card, Chip, ErrorState, Icon, PageLoader, Spinner } from '@/shared/ui'
 import { projectRulesQuery, rulesApi, RULES_FILENAME, useProjectRules } from '../api/rules.api'
 import type { ImportedRules, ProjectRules, RulesValidation } from '../types'
-import { baseName, INVALID_DOCUMENT, isDocument, NO_AI_FOR_DOCUMENTS, saveText } from '../utils/rules'
+import { baseName, INVALID_DOCUMENT, isDocument, NO_AI_FOR_DOCUMENTS, proposalDetail, saveText } from '../utils/rules'
 import { useImportRules } from '../hooks/useImportRules'
 import { AutoVerifyCard } from './AutoVerifyCard'
 import { ConcordanceCard } from './ConcordanceCard'
@@ -59,9 +59,7 @@ function Origin({ data }: { data: ProjectRules }) {
       <p className="flex flex-wrap items-center gap-2">
         <Chip tone="brand">Propuestas por IA</Chip>
         <span className="text-sm text-slate-500">
-          {data.documents.length
-            ? `Tu repositorio ahora trae ${baseName(data.documents[0])}: puedes sacar las reglas de ahí abajo, en lugar de las propuestas.`
-            : 'Tu repositorio no traía requisitos: te propuse reglas según el giro de tu sistema. Solo se comprueban las que confirmes.'}
+          {proposalDetail(data.uploaded.content, data.documents)}
         </span>
       </p>
     )

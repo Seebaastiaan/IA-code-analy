@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.db import connect
 from app.github.client import GithubUser
 from app.seed import seed
+from tests.conftest import AUTHORIZE
 from tests.test_analysis import URL, wait_done
 
 
@@ -18,7 +19,7 @@ def other(client, fake):
     c.__enter__()
     original = fake.user
     fake.user = GithubUser(id=77, login="beto", name="Beto Ruiz", email="beto@correo.dev", avatar_url=None)
-    state = c.post("/api/auth/github/authorize").json()["state"]
+    state = c.post("/api/auth/github/authorize", json=AUTHORIZE).json()["state"]
     token = c.post("/api/auth/github/callback", json={"code": "buen-code", "state": state}).json()["token"]
     c.headers["Authorization"] = f"Bearer {token}"
     fake.user = original
