@@ -4,7 +4,7 @@ import { toast } from '@/shared/hooks/useToast'
 import { Button, Card, Chip, ErrorState, Icon, PageLoader, Spinner } from '@/shared/ui'
 import { projectRulesQuery, rulesApi, RULES_FILENAME, useProjectRules } from '../api/rules.api'
 import type { ImportedRules, ProjectRules, RulesValidation } from '../types'
-import { baseName, INVALID_DOCUMENT, isDocument, NO_AI_FOR_DOCUMENTS, saveText } from '../utils/rules'
+import { baseName, INVALID_DOCUMENT, isDocument, NO_AI_FOR_DOCUMENTS, proposalDetail, saveText } from '../utils/rules'
 import { useImportRules } from '../hooks/useImportRules'
 import { AutoVerifyCard } from './AutoVerifyCard'
 import { ConcordanceCard } from './ConcordanceCard'
@@ -59,9 +59,7 @@ function Origin({ data }: { data: ProjectRules }) {
       <p className="flex flex-wrap items-center gap-2">
         <Chip tone="brand">Propuestas por IA</Chip>
         <span className="text-sm text-slate-500">
-          {data.documents.length
-            ? `Tu repositorio ahora trae ${baseName(data.documents[0])}: puedes sacar las reglas de ahí abajo, en lugar de las propuestas.`
-            : 'Tu repositorio no traía requisitos: te propuse reglas según el giro de tu sistema. Solo se comprueban las que confirmes.'}
+          {proposalDetail(data.uploaded.content, data.documents)}
         </span>
       </p>
     )
@@ -277,15 +275,18 @@ function RegexHelp() {
   )
 }
 
-/** Configuración → Reglas de negocio: cuatro pasos, uno a la vez, con la siguiente acción siempre a la vista. */
-export function RulesSettings({ repoId }: { repoId: string }) {
+/**
+ * Reglas de negocio de un proyecto: cuatro pasos, uno a la vez, con la siguiente acción siempre a la vista. Vive en
+ * Configuración → Reglas y en la pestaña Reglas del reporte (`inReport`: el paso «Resultado» baja a los resultados).
+ */
+export function RulesSettings({ repoId, inReport = false }: { repoId: string; inReport?: boolean }) {
   const { data, error, refetch, isPlaceholderData } = useProjectRules(repoId)
   if (error) return <ErrorState error={error} onRetry={() => void refetch()} />
   if (!data || isPlaceholderData) return <PageLoader />
-  return <RulesFlow repoId={repoId} data={data} />
+  return <RulesFlow repoId={repoId} data={data} inReport={inReport} />
 }
 
-function RulesFlow({ repoId, data }: { repoId: string; data: ProjectRules }) {
+function RulesFlow({ repoId, data, inReport }: { repoId: string; data: ProjectRules; inReport: boolean }) {
   const source = data.active === 'repo' ? data.repo : data.uploaded
   const rules = source?.valid ? source.rules : []
   const where = currentStep(rules)
@@ -326,7 +327,7 @@ function RulesFlow({ repoId, data }: { repoId: string; data: ProjectRules }) {
         <ReviewCard repoId={repoId} />
       </div>
       <div className={show(3)}>
-        <ResultStep repoId={repoId} />
+        <ResultStep repoId={repoId} inReport={inReport} />
       </div>
       <details className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
         <summary className="cursor-pointer text-sm font-medium text-slate-600 dark:text-slate-300">

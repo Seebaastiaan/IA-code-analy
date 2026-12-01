@@ -18,6 +18,7 @@ se cumplirían). Del mapa solo pasan a la IA **nombres**: entidades, campos, rut
 import re
 import unicodedata
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 
 from app.analyses import mapa, reglas
 from app.assistant.llm import LLM, Turn
@@ -195,13 +196,45 @@ def roles_of(mp: mapa.ProjectMap) -> list[str]:
     return list(dict.fromkeys(r.strip() for r in mp.roles if r.strip()))[:8]
 
 
+def is_odoo(mp: mapa.ProjectMap) -> bool:
+    return any(m.kind == "odoo" for m in mp.models)
+
+
 def unsupported(mp: mapa.ProjectMap) -> str | None:
-    """Por qué no se proponen reglas (en una frase), o None si se puede."""
-    if not mp.framework:
-        return "Tu proyecto no usa FastAPI, Flask ni Django: todavía no puedo comprobar sus reglas."
+    """
+    Por qué no se proponen reglas (en una frase), o None si se puede. Proponerlas solo necesita los nombres del mapa
+    (modelos y rutas); el framework web solo hace falta para que IA voy escriba las pruebas (ver `limits`).
+    """
     if not mp.models and not mp.endpoints:
         return "No encontré datos ni rutas en tu proyecto: no tengo de qué proponer reglas."
     return None
+
+
+def limits(mp: mapa.ProjectMap) -> str | None:
+    """Lo que no se podrá hacer solo con las reglas propuestas (en una frase), o None si no hay límites."""
+    if mp.framework:
+        return None
+    kind = "es de Odoo, no de FastAPI, Flask ni Django" if is_odoo(mp) else "no usa FastAPI, Flask ni Django"
+    return (
+        f"Tu proyecto {kind}: te propongo reglas y te digo dónde parecen estar en el código, pero todavía no puedo "
+        "escribir las pruebas que las comprueban. Se comprueban con las pruebas de tu equipo."
+    )
+
+
+def _framework_line(mp: mapa.ProjectMap) -> str:
+    if mp.framework:
+        return f"Framework: {mp.framework}"
+    return "Framework: Odoo (módulos)" if is_odoo(mp) else "Framework: ninguno reconocido"
+
+
+def why_no_rules(mp: mapa.ProjectMap) -> str:
+    """Por qué la IA no propuso ninguna regla (en una frase), para que la persona sepa qué hacer."""
+    if not mp.models:
+        return (
+            "No encontré qué datos guarda tu proyecto (ni modelos ni tablas), así que no supe de qué proponer reglas. "
+            "Si tienes un documento de requisitos, súbelo en Configuración → Reglas"
+        )
+    return "La IA no encontró reglas que proponer con los datos de tu proyecto. Vuelve a intentarlo o elige el giro de tu sistema en Configuración → Reglas"
 
 
 def default_proposal(mp: mapa.ProjectMap) -> reglas.Proposal:
@@ -211,12 +244,14 @@ def default_proposal(mp: mapa.ProjectMap) -> reglas.Proposal:
 
 def summary(mp: mapa.ProjectMap) -> str:
     """El mapa en texto, SOLO con nombres (sin obligatorios, únicos ni valores por defecto: eso es lo que el código ya hace)."""
-    lines = [f"Framework: {mp.framework}"]
+    lines = [_framework_line(mp)]
     lines.append("Entidades (modelos) y sus campos:")
     for m in mp.models[:MAX_ENTITIES]:
         fields = []
         for f in m.fields[:MAX_FIELDS]:
-            ref = f" → {f.foreign_key.split('.')[0]}" if f.foreign_key else ""
+            # SQLAlchemy/Django: «tabla.columna» → tabla. Odoo: el modelo relacionado ya es el nombre («res.partner»)
+            target = f.foreign_key if m.kind == "odoo" else f.foreign_key.split(".")[0]
+            ref = f" → {target}" if f.foreign_key else ""
             fields.append(f"{f.name}{ref}")
         lines.append(f"- {m.name}: {', '.join(fields) or '(sin campos reconocidos)'}")
     if len(mp.models) > MAX_ENTITIES:
@@ -357,8 +392,13 @@ def propose(llm: LLM, project: str, mp: mapa.ProjectMap, proposal: reglas.Propos
     reply = llm.answer(SYSTEM, [Turn("user", _prompt(project, mp, proposal))], SCHEMA)
     data = reply.data if isinstance(reply.data, dict) else {}
     rules, _ = importar._rules(data)
-    rules = [r for r in rules if r.get("tipo") != "proceso"]
-    rules = _by_topic(rules)[:MAX_RULES]
+    rules = _as_proposed(_by_topic([r for r in rules if r.get("tipo") != "proceso"])[:MAX_RULES])
+    content = importar.build_toml(project, "propuesta", rules, proposal=proposal) if rules else ""
+    return importar.Imported(content=content, count=len(rules), doubts=_open_doubts(rules), model=reply.model)
+
+
+def _as_proposed(rules: list[dict]) -> list[dict]:
+    """Marca las reglas como propuestas: su fuente, su tema, sus dudas de hora y la pregunta de confirmación primero."""
     for r in rules:
         origin = str(r.get("origen") or "").strip().lower()
         r["fuente"] = SOURCE.get(origin, SOURCE["crud"])
@@ -371,9 +411,123 @@ def propose(llm: LLM, project: str, mp: mapa.ProjectMap, proposal: reglas.Propos
         # La duda de confirmación va primero: es la que se contesta con «Sí, todas aplican»
         own = [d for d in importar.rule_doubts(r) if d != reglas.CONFIRM_DOUBT][: reglas.MAX_DOUBTS - 1]
         r["dudas"] = [reglas.CONFIRM_DOUBT, *own]
-    content = importar.build_toml(project, "propuesta", rules, proposal=proposal) if rules else ""
+    return rules
+
+
+def _open_doubts(rules: list[dict]) -> list[str]:
     doubts = [f"{importar._rid(i)}: {d}" for i, r in enumerate(rules) for d in r["dudas"] if d != reglas.CONFIRM_DOUBT]
-    return importar.Imported(content=content, count=len(rules), doubts=doubts[: importar.MAX_DOUBTS], model=reply.model)
+    return doubts[: importar.MAX_DOUBTS]
+
+
+# ───────────────────────── Camino externo: docs/Requisitos_propuestos.md (§5.9) ─────────────────────────
+# Un agente que corre fuera de IA voy (para gente técnica) deja el documento en el repo y alguien hace commit. Tiene un
+# formato fijo, así que se lee sin IA: no se le da otra vuelta por el importador, que podría juntar o partir reglas y
+# perder sus preguntas (hueco 6). Cada regla entra igual que las que propone la app: en borrador, con su tema y con la
+# pregunta «¿Tu sistema debe cumplir esta regla?», y no se comprueba hasta que una persona contesta Sí.
+
+MD_TOPIC = re.compile(r"^##\s+(?:\d+(?:\.\d+)*\.?\s+)?(.+?)\s*#*$")
+MD_RULE = re.compile(r"^###\s+(?:\d+(?:\.\d+)*\.?\s+)?(.+?)\s*#*$")
+MD_LABEL = re.compile(r"^(ejemplo|origen|pregunta|tipo|gravedad|severidad|giro)\s*:\s*(.*)$", re.IGNORECASE)
+MD_SCENARIO = re.compile(r"^dado\s+(.+?),\s*cuando\s+(.+?),\s*entonces\s+(.+?)\.?$", re.IGNORECASE)
+
+
+def _md_line(line: str) -> str:
+    """La línea sin lo que solo es formato: cita («> »), viñeta, negritas y la flecha «← solo si…» del ejemplo de §5.9."""
+    line = re.sub(r"^\s*(?:>\s*)+", "", line)
+    line = re.sub(r"^\s*[-*+]\s+", "", line)
+    line = line.split("←")[0]
+    return line.replace("**", "").replace("__", "").strip()
+
+
+def _md_services(text: str) -> tuple[str, ...]:
+    """Los giros de la línea «Giro: …» (por su clave o su nombre: «Citas», «📦 Inventario y almacén»); ("otro",) si ninguno."""
+    words = set(_words(text))
+    found = [s.key for s in SERVICES if s.key in words or _fold(s.label) in _fold(text)]
+    return tuple(found[:SERVICES_LIMIT]) or (OTHER.key,)
+
+
+def _md_kind(value: str) -> tuple[str | None, str | None]:
+    """(tipo, gravedad) de «permisos · alta», «Tipo: Cálculo · Gravedad: Media» o «(datos · media)»."""
+    words = [w for w in re.split(r"[^a-z]+", _fold(value)) if w]
+    tipo = next((w for w in words if w in reglas.TYPES), None)
+    severity = next((w for w in words if w in reglas.SEVERITIES), None)
+    return tipo, severity
+
+
+def read_markdown(text: str) -> tuple[list[dict], tuple[str, ...]]:
+    """Las reglas de un Requisitos_propuestos.md (con el formato de §5.9) en el esquema del importador, y sus giros."""
+    rules: list[dict] = []
+    services: tuple[str, ...] = (OTHER.key,)
+    topic = ""
+    rule: dict | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if m := MD_RULE.match(line):
+            rule = {"titulo": _md_line(m.group(1)), "tema": topic, "descripcion": "", "escenarios": [], "dudas": [], "origen": "crud"}
+            rules.append(rule)
+            continue
+        if m := MD_TOPIC.match(line):
+            topic, rule = _md_line(m.group(1)), None
+            continue
+        line = _md_line(line)
+        if not line or line.startswith("#"):
+            continue
+        label = MD_LABEL.match(line)
+        key, value = (label.group(1).lower(), label.group(2).strip()) if label else ("", line)
+        if key == "giro":
+            if not rules:
+                services = _md_services(value)
+            continue
+        if rule is None:
+            continue
+        if key == "ejemplo":
+            if s := MD_SCENARIO.match(value):
+                rule["escenarios"].append({"dado": s.group(1), "cuando": s.group(2), "entonces": s.group(3)})
+        elif key == "origen":
+            rule["origen"] = "paquete" if "paquete" in _fold(value) or "giro" in _fold(value) else "crud"
+        elif key == "pregunta":
+            if value:
+                rule["dudas"].append(value)
+        elif key in ("tipo", "gravedad", "severidad"):
+            tipo, severity = _md_kind(line)
+            rule["tipo"] = tipo or rule.get("tipo")
+            rule["severidad"] = severity or rule.get("severidad")
+        else:
+            rule["descripcion"] = f"{rule['descripcion']} {value}".strip()
+    out = []
+    for r in rules:
+        if not r["titulo"]:
+            continue
+        r["descripcion"] = r["descripcion"] or r["titulo"]
+        # Sin gravedad escrita: alta para permisos y bitácora (como en la base CRUD, §5.4); media para lo demás
+        r["severidad"] = r.get("severidad") or ("alta" if r.get("tipo") in ("permisos", "auditoria") else "media")
+        out.append(r)
+    return out, services
+
+
+def from_markdown(project: str, name: str, data: bytes) -> importar.Imported:
+    """Reglas propuestas de un Requisitos_propuestos.md, sin IA (vacío si no trae ninguna). DocumentError si no se puede leer."""
+    base = PurePosixPath(name).name
+    if not data:
+        raise importar.DocumentError("invalid_document", f"«{base}» está vacío")
+    if len(data) > importar.MAX_DOC_BYTES:
+        raise importar.DocumentError("file_too_large", f"El documento pesa más de {importar.MAX_DOC_BYTES // (1024 * 1024)} MB")
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise importar.DocumentError("invalid_document", f"«{base}» no está guardado en UTF-8") from exc
+    found, services = read_markdown(text)
+    rules = [r for r in found if r.get("tipo") != "proceso"]
+    notes = []
+    if len(rules) > MAX_RULES:
+        notes.append(f"{base} trae {len(rules)} reglas: se tomaron solo las primeras {MAX_RULES}.")
+        rules = rules[:MAX_RULES]
+    rules = _as_proposed(rules)
+    # El giro lo escribió quien preparó el documento: cuenta como confirmado y no se vuelve a preguntar (preguntarlo
+    # volvería a proponer con la IA y se perderían sus reglas). Cada regla sigue esperando su «Sí»
+    proposal = reglas.Proposal(services=services, confirmed=True)
+    content = importar.build_toml(project, name, rules, proposal=proposal) if rules else ""
+    return importar.Imported(content=content, count=len(rules), doubts=[*notes, *_open_doubts(rules)][: importar.MAX_DOUBTS], model="")
 
 
 def services_view() -> list[dict]:

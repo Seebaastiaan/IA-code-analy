@@ -145,6 +145,22 @@ export const isDocument = (name: string) => DOCUMENT_EXTENSIONS.some((ext) => na
 /** Nombre del archivo de una ruta (docs/Requerimientos.pdf → Requerimientos.pdf). */
 export const baseName = (path: string) => path.split('/').pop() || path
 
+/**
+ * `Requisitos_propuestos.md`: lo deja en el repo un agente de IA externo cuando no había requisitos
+ * (docs/AGENTE_REGLAS_SIN_DOCUMENTO.md §5.9). Sus reglas entran como propuestas que la persona confirma.
+ */
+export const isProposedDoc = (path: string) => /^requisitos[ _-]+propuestos\.md$/i.test(baseName(path))
+
+/** Qué decir de las reglas propuestas guardadas: de dónde salieron y si el repo trae ahora otro documento. */
+export function proposalDetail(content: string, documents: string[]): string {
+  const from = sourceDocument(content, documents)
+  const other = documents.find((d) => !isProposedDoc(d)) ?? documents.find((d) => from === null || baseName(d) !== baseName(from))
+  if (other) return `Tu repositorio ahora trae ${baseName(other)}: puedes sacar las reglas de ahí abajo, en lugar de las propuestas.`
+  if (from && isProposedDoc(from))
+    return `Salieron de ${baseName(from)}, que propuso un agente de IA porque tu repositorio no traía requisitos. Solo se comprueban las que confirmes.`
+  return 'Tu repositorio no traía requisitos: te propuse reglas según el giro de tu sistema. Solo se comprueban las que confirmes.'
+}
+
 /** Contenido de un archivo en base64 (sin el prefijo data:…), para mandarlo en JSON. */
 export async function fileToBase64(file: Blob): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer())
@@ -177,6 +193,9 @@ const count = (v: RulesValidation) => `${v.rules.length} regla(s) · ${v.project
  * (ya validadas): se mandan con el análisis y se usan si el repo no tiene un archivo válido.
  */
 /** Reglas en borrador según el aviso del análisis («13 regla(s) en borrador no se verifican…», app.analyses.reglas.drafts_note). */
+/** Id del bloque de resultados en la pestaña Reglas del reporte (el paso «Resultado» del flujo baja hasta ahí) */
+export const RESULTS_ID = 'resultado-reglas'
+
 export function draftCount(warnings: string[]): number {
   for (const w of warnings) {
     const m = /^(\d+) regla\(s\) en borrador/.exec(w)

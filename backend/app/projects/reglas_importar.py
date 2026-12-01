@@ -43,7 +43,14 @@ MAX_SOURCE = 120
 PDF = "application/pdf"
 # Solo PDF y Word (.docx): son los documentos en que los equipos escriben sus requisitos
 TYPES = {".pdf": PDF, ".docx": "docx"}
-EXTENSIONS = tuple(TYPES)
+# Más el que deja un agente externo para gente técnica (docs/AGENTE_REGLAS_SIN_DOCUMENTO.md §5.9): `Requisitos_propuestos.md`.
+# Tiene un formato fijo, se lee sin IA (app.projects.reglas_propuestas.from_markdown) y todas sus reglas entran como
+# propuestas que una persona confirma. Ningún otro Markdown cuenta: los README y las guías no son requisitos
+MARKDOWN = "markdown"
+PROPOSED_STEM = "requisitos_propuestos"
+# Terminaciones de nombre que se buscan en la copia del repo (`Workspace.sizes_by_extension`, sin mayúsculas). Del
+# Markdown solo el nombre completo: así los README y las guías no se cuentan ni gastan el límite de archivos
+EXTENSIONS = (*TYPES, *(f"requisitos{sep}propuestos.md" for sep in "_- "))
 
 # Nombres de archivo que suelen tener las reglas (sin acentos ni mayúsculas)
 DOC_NAME = re.compile(r"requerim|requisit|regla|negocio|srs|historia|especificac|casos?[ _-]?de[ _-]?uso|user[ _-]?stor|requirement")
@@ -213,8 +220,16 @@ def _plain(text: str) -> str:
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
 
 
+def is_proposed(name: str) -> bool:
+    """`Requisitos_propuestos.md` (o «requisitos-propuestos.md», sin importar mayúsculas ni acentos) en cualquier carpeta."""
+    p = PurePosixPath(name)
+    return p.suffix.lower() == ".md" and re.sub(r"[\s-]+", "_", _plain(p.stem)) == PROPOSED_STEM
+
+
 def kind_of(name: str) -> str:
-    """"application/pdf" o "docx"; DocumentError si la extensión no se admite."""
+    """"application/pdf", "docx" o "markdown" (solo Requisitos_propuestos.md); DocumentError si no se admite."""
+    if is_proposed(name):
+        return MARKDOWN
     kind = TYPES.get(PurePosixPath(name).suffix.lower())
     if not kind:
         raise DocumentError("unsupported_type", f"«{PurePosixPath(name).name}» no se puede importar: solo se admiten documentos PDF o Word (.docx)")
@@ -225,11 +240,14 @@ def find_documents(blobs: dict[str, int]) -> list[str]:
     """
     Documentos del árbol (`ruta → tamaño`) que parecen de requisitos, los de `docs/` primero: extensión admitida,
     nombre de requisitos, fuera de carpetas de dependencias o pruebas y de hasta MAX_DOC_BYTES. Máximo MAX_DOCUMENTS.
+    `Requisitos_propuestos.md` (§5.9) va justo después de los documentos de requisitos de su misma carpeta: un documento
+    del equipo gana sobre lo que propuso un agente.
     """
-    found: list[tuple[int, str]] = []
+    found: list[tuple[float, str]] = []
     for path, size in blobs.items():
         p = PurePosixPath(path)
-        if p.suffix.lower() not in TYPES or size > MAX_DOC_BYTES or size == 0:
+        proposed = is_proposed(path)
+        if (p.suffix.lower() not in TYPES and not proposed) or size > MAX_DOC_BYTES or size == 0:
             continue
         if any(_plain(part) in SKIP_DIRS for part in p.parts[:-1]) or _plain(p.stem) in SKIP_NAMES:
             continue
@@ -240,7 +258,7 @@ def find_documents(blobs: dict[str, int]) -> list[str]:
         if not named and not in_docs:
             continue
         rank = (0 if in_docs else 2 if len(p.parts) == 1 else 3) if named else 1
-        found.append((rank, path))
+        found.append((rank + 0.5 if proposed else rank, path))
     return [path for _, path in sorted(found, key=lambda x: (x[0], x[1].lower()))][:MAX_DOCUMENTS]
 
 
@@ -521,9 +539,14 @@ def build_toml(
         f"nombre  = {q(_clean(project, reglas.MAX_TITLE) or 'Mi proyecto')}",
         "formato = 2",
     ]
-    if proposal is not None:
+    if proposal is not None and is_proposed(source):
+        # El «desde «X»» lo lee el frontend para decir de dónde salieron (sourceDocument)
+        out[1] = f"# Generadas desde «{_clean(PurePosixPath(source).name, MAX_SOURCE)}», que propuso un agente de IA porque el repo no traía"
+        out[2] = "# requisitos: confirma cada regla («¿Tu sistema debe cumplir esta regla?»). Solo las que confirmes se comprueban."
+    elif proposal is not None:
         out[1] = "# Propuestas por IA voy porque el repo no traía requisitos: confirma cada regla («¿Tu sistema debe cumplir esta"
         out[2] = "# regla?»). Solo las que confirmes se comprueban."
+    if proposal is not None:
         out.append(reglas.proposal_line(proposal))
     for n, r in enumerate(rules, start=1):
         out.append("")
@@ -769,6 +792,11 @@ def third_pass(llm: LLM, rules: list[dict], pairs: list[tuple[int, int]]) -> lis
 
 def extract(llm: LLM, project: str, name: str, data: bytes) -> Imported:
     """Bloqueante (red): DocumentError si el documento no se puede leer; LlmError si la IA falla."""
+    if is_proposed(name):
+        # Requisitos_propuestos.md se lee sin IA. Aquí y no arriba: reglas_propuestas importa este módulo
+        from app.projects import reglas_propuestas
+
+        return reglas_propuestas.from_markdown(project, name, data)
     turn, notes = _turn(name, project, data)
     reply = llm.answer(SYSTEM, [turn], SCHEMA)
     answer = reply.data

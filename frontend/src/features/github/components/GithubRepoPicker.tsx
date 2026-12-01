@@ -13,7 +13,7 @@ function ReconnectButton() {
   const login = useGithubLogin(paths.analyze())
   const busy = login.isPending || login.isSuccess
   return (
-    <Button variant="secondary" onClick={() => login.mutate()} disabled={busy}>
+    <Button variant="secondary" onClick={() => login.mutate(undefined)} disabled={busy}>
       {busy ? <Spinner /> : <GithubMark className="w-4 h-4" />}
       Volver a conectar GitHub
     </Button>

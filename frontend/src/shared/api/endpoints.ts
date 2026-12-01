@@ -1,6 +1,7 @@
 /** Rutas del backend (ver docs/FRONTEND_SPEC.md §6). */
 export const EP = {
   auth: {
+    privacy: '/api/auth/privacy',
     githubAuthorize: '/api/auth/github/authorize',
     githubCallback: '/api/auth/github/callback',
     logout: '/api/auth/logout',

@@ -24,7 +24,7 @@ export const NAV: NavGroup[] = [
     group: 'Principal',
     items: [
       { id: 'dashboard', label: 'Tablero', icon: 'home', to: paths.dashboard },
-      { id: 'analyze', label: 'Nuevo análisis', icon: 'plus', to: () => paths.analyze() },
+      { id: 'analyze', label: 'Nuevo preanálisis', icon: 'plus', to: () => paths.analyze() },
       { id: 'repos', label: 'Repositorios', icon: 'folder', to: paths.repos },
     ],
   },

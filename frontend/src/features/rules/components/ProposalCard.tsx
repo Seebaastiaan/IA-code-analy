@@ -93,6 +93,12 @@ function ServiceSteps({ repoId, options, empty, onDone }: { repoId: string; opti
   return (
     <Card className="p-5 sm:p-6" aria-label="De qué trata tu sistema">
       <h2 className="text-lg font-semibold">{empty ? 'Tu proyecto no trae reglas. Te propongo unas.' : 'Tu proyecto no traía reglas. Te propuse unas.'}</h2>
+      {options.limits && (
+        <p className="mt-2 flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300">
+          <Icon name="alert" className="w-4 h-4 mt-0.5 shrink-0" />
+          {options.limits}
+        </p>
+      )}
 
       {screen === 'ask' && (
         <>

@@ -1,7 +1,8 @@
 """
 Reglas de negocio sin pasos manuales (docs/PLAN_REGLAS_AUTOMATICO.md, paso 2 de «La experiencia»): al analizar, si el
 repo no trae `reglas_negocio.toml` y el proyecto todavía no tiene reglas en la app, el programa busca el documento de
-requisitos del clon (PDF o Word, los de `docs/` primero), saca las reglas con la IA y las guarda en el proyecto.
+requisitos del clon (PDF o Word, los de `docs/` primero), saca las reglas con la IA y las guarda en el proyecto. Un
+`Requisitos_propuestos.md` que dejó un agente externo (§5.9 del mismo plan) se lee sin IA y sus reglas entran como propuestas.
 
 Si el repo tampoco trae documento, el programa propone las reglas él mismo con el giro del sistema
 (app.projects.reglas_propuestas, docs/AGENTE_REGLAS_SIN_DOCUMENTO.md): entran con la pregunta «¿Tu sistema debe cumplir
@@ -108,7 +109,7 @@ def run_proposal(settings: Settings, repo_id: str, project: str, user_id: str | 
         log.exception("Fallo al proponer reglas para %s", repo_id)
         return AutoImport(PROPOSAL, "  reglas: no se pudieron proponer; pídelas en Configuración → Reglas")
     if not result.count:
-        return AutoImport(PROPOSAL, "  reglas: no encontré reglas que proponer para tu proyecto")
+        return AutoImport(PROPOSAL, f"  reglas: no te propuse reglas. {propuestas.why_no_rules(mp)}")
     saved, _ = save_proposal(settings, repo_id, user_id, result.content, llm)
     if not saved:
         return AutoImport(PROPOSAL, "  reglas: el proyecto ya tiene reglas guardadas; no se reemplazaron")
@@ -156,7 +157,9 @@ def run(settings: Settings, repo_id: str, project: str, user_id: str | None, doc
                 pass
         store.save_upload(repo_id, content, user_id)
     n = f"{result.count} regla{'s' if result.count != 1 else ''}"
-    if not valid:
+    if importar.is_proposed(document):
+        line = f"  reglas: tomé {n} propuesta{'s' if result.count != 1 else ''} de {document}; confírmalas en Configuración → Reglas"
+    elif not valid:
         line = f"  reglas: saqué {n} de {document}; el documento se contradice en {len(result.contradictions) or 'algunos'} punto(s): decide cuál vale en Configuración → Reglas"
     else:
         line = f"  reglas: saqué {n} de {document} y quedaron guardadas en el proyecto; revísalas en Configuración → Reglas"

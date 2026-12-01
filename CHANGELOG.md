@@ -5,6 +5,18 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 ## [Sin publicar] — Reglas de negocio verificables (docs/PROPUESTA_REGLAS_VERIFICABLES.md)
 
 ### Agregado
+- Aviso de privacidad antes de iniciar sesión: dice que el código, los documentos de requisitos y las preguntas al asistente
+  se mandan a la API de IA de otras empresas (las de la configuración: OpenAI con GPT-6 Luna de principal, Gemini y Groq de
+  respaldo) y que ellas los tratan según sus propias políticas. Sin tocar **Acepto**, el botón de GitHub queda apagado; con
+  **No acepto** se explica que así no se puede usar la app. La aceptación se guarda en el navegador con su versión
+  (`aviso-privacidad-v1`) y se vuelve a pedir si cambia. El servidor también lo exige (`app/privacidad.py`):
+  `POST /api/auth/github/authorize` rechaza (428 `privacy_not_accepted`) si no viene la versión vigente, el callback solo
+  crea la sesión si el `state` se pidió aceptándola, `users` guarda la versión y la fecha (`privacy_version`,
+  `privacy_accepted_at`) y la sesión lleva la versión: si el aviso cambia, vence. `GET /api/auth/privacy` da la versión y
+  los proveedores que de verdad reciben datos.
+- `docs/Requisitos_propuestos.md` (agente externo, docs/AGENTE_REGLAS_SIN_DOCUMENTO.md §5.9): se detecta como documento de
+  requisitos (después de los PDF o Word del equipo) y «Sacar reglas» o el análisis lo leen **sin IA**: cada regla entra con
+  su tema y la pregunta «¿Tu sistema debe cumplir esta regla?», igual que las que propone la app.
 - Las reglas salen solas al analizar: si el repo no trae `reglas_negocio.toml` y el proyecto todavía no tiene reglas, el análisis
   saca las reglas del documento de requisitos del repo (PDF o Word, `docs/` primero) mientras corren los analizadores y las
   guarda en el proyecto, en borrador (`app/projects/reglas_auto.py`). Ya no hay que descargar el archivo ni subirlo en
@@ -125,6 +137,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 - `scores` y `weights` del API traen `neg` (puede ser `null` / 0).
 - El sandbox instala también `[project].dependencies` de `pyproject.toml` y las librerías de pruebas de reglas; la red va
   bloqueada en las pruebas de reglas.
+
+### Corregido
+- El mapa del proyecto ya no se cae (`KeyError: 'app'`) en repos con `app.py` y una carpeta `app/` a la vez; afectaba también
+  al arnés, a las pruebas de reglas y a las reglas propuestas de esos repos.
 
 ## [1.0.0] — 24 de noviembre de 2026 (Sprint 9, code freeze)
 

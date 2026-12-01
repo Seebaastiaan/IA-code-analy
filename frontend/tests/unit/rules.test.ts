@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { BusinessRuleResult, HarnessView, MapSummary, PermissionMatrix, RulesPrecheck, RuleStatus, RulesValidation, RuleTestsView } from '@/features/rules/types'
 import {
-  baseName, crosscheck, EVIDENCE, fileToBase64, filterRules, githubRepo, harnessStatus, isDocument, mapSummary, markedCells, matrixFromCode, matrixPayload, nextCell, OUTCOME,
+  baseName, crosscheck, EVIDENCE, isProposedDoc, proposalDetail, fileToBase64, filterRules, githubRepo, harnessStatus, isDocument, mapSummary, markedCells, matrixFromCode, matrixPayload, nextCell, OUTCOME,
   concordanceText, parseDoubt, plain, plainSummary, draftCount, precheckView, RULE_TEST_STATE, smokeLabel, STATUS, STRENGTH, testFunction, testName, testsSummary,
 } from '@/features/rules/utils/rules'
 import { friendlyError } from '@/features/rules/utils/errors'
@@ -505,5 +505,24 @@ describe('friendlyError', () => {
   it('sin reglas en el documento sugiere otro archivo o escribirlas; un error desconocido queda como llegó', () => {
     expect(friendlyError(new ApiError(422, 'no_rules_found', 'No se encontraron reglas')).message).toContain('escribe una regla con tus palabras')
     expect(friendlyError(new Error('algo raro'))).toEqual({ message: 'algo raro', retry: false })
+  })
+})
+
+describe('Requisitos_propuestos.md (agente externo, docs/AGENTE_REGLAS_SIN_DOCUMENTO.md §5.9)', () => {
+  const fromDoc = '# Generadas desde «Requisitos_propuestos.md», que propuso un agente de IA porque el repo no traía\n[proyecto]'
+
+  it('solo ese nombre cuenta como documento propuesto', () => {
+    expect(isProposedDoc('docs/Requisitos_propuestos.md')).toBe(true)
+    expect(isProposedDoc('requisitos-propuestos.MD')).toBe(true)
+    expect(isProposedDoc('docs/README.md')).toBe(false)
+    expect(isProposedDoc('docs/Requisitos.pdf')).toBe(false)
+  })
+
+  it('dice de dónde salieron las propuestas y avisa si el repo ahora trae otro documento', () => {
+    expect(proposalDetail(fromDoc, ['docs/Requisitos_propuestos.md'])).toContain('Salieron de Requisitos_propuestos.md')
+    expect(proposalDetail(fromDoc, ['docs/Requisitos_propuestos.md', 'docs/Requisitos.pdf'])).toContain('ahora trae Requisitos.pdf')
+    // Las propuso la app y luego alguien subió el documento propuesto: se puede sacar de ahí
+    expect(proposalDetail('# Propuestas por IA voy', ['docs/Requisitos_propuestos.md'])).toContain('ahora trae Requisitos_propuestos.md')
+    expect(proposalDetail('# Propuestas por IA voy', [])).toContain('te propuse reglas según el giro')
   })
 })

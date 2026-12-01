@@ -1,6 +1,7 @@
 # Reglas de negocio para un repo que no las tiene
 
-Estado: construido en la rama `sprint-10` (pasos 1–8 y 10 de §6); falta medirlo con un repo nuevo y con una persona. Continúa a
+Estado: construido en la rama `sprint-10` (los 10 pasos de §6, también el camino externo de §5.9); falta medirlo con un repo
+nuevo y con una persona. Continúa a
 [PLAN_REGLAS_AUTOMATICO.md](PLAN_REGLAS_AUTOMATICO.md) y cierra el hueco de
 [GUIA_REGLAS_DE_NEGOCIO.md](GUIA_REGLAS_DE_NEGOCIO.md) §4 («No hay documento de requisitos»).
 
@@ -393,7 +394,8 @@ JSON con el **mismo esquema del importador** (`reglas_importar`), más `origen` 
 ### 5.9 Qué entregas (agente externo, para gente técnica)
 
 Si corres fuera de IA voy y alguien va a hacer commit, escribe **`docs/Requisitos_propuestos.md`** con esta forma.
-IA voy lo trata como propuesta: a **todas** sus reglas les pone la pregunta de confirmación.
+IA voy lo trata como propuesta: a **todas** sus reglas les pone la pregunta de confirmación. Lo lee **sin IA**, línea por
+línea, así que respeta las etiquetas (`Ejemplo:`, `Origen:`, `Tipo:`, `Pregunta:`) y los niveles de título.
 
 ```markdown
 # Requisitos propuestos · <nombre del proyecto>
@@ -407,6 +409,7 @@ IA voy lo trata como propuesta: a **todas** sus reglas les pone la pregunta de c
 <La regla en una sola oración, con sus números.>
 Ejemplo: dado <cómo está el sistema>, cuando <pasa algo>, entonces <qué debe ocurrir>.
 Origen: Base CRUD | Paquete <giro>
+Tipo: datos | flujo | calculo | permisos | auditoria | integracion · Gravedad: alta | media | baja
 Pregunta: ¿…? (Sí = …; No = …)        ← solo si falta un dato
 
 ## 2. <Tema 2>
@@ -414,6 +417,13 @@ Pregunta: ¿…? (Sí = …; No = …)        ← solo si falta un dato
 ```
 
 No pongas nombres de personas ni correos.
+
+Cómo lo usa IA voy (`reglas_propuestas.from_markdown`): `## Tema` → `tema`; `### Título` → una regla; el texto sin etiqueta
+→ `descripcion`; `Ejemplo: dado …, cuando …, entonces …` → escenario (hasta 2); `Origen` → `fuente` («Propuesta · Base
+CRUD» o «Propuesta · Giro del sistema»); `Pregunta` → duda, después de la de confirmación. Sin `Gravedad`, permisos y
+auditoría son alta y lo demás media; sin `Tipo`, la regla queda sin tipo. Las de tipo `proceso` no entran. Máximo 25. La
+línea `Giro:` se toma como **confirmada** (la escribió quien preparó el documento): la tarjeta no vuelve a preguntar el
+giro, que volvería a proponer con la IA y tiraría estas reglas; «¿Me equivoqué de giro? Cambiarlo» sigue ahí.
 
 ### 5.10 Revisa antes de entregar
 
@@ -441,12 +451,13 @@ No pongas nombres de personas ni correos.
 | 6 | **Pantalla** (`ProposalCard.tsx`): giro con botones grandes y dibujos, quién lo usa, si cobra; reglas por tema con «Sí, todas aplican» / «Ver una por una»; «¿Me equivoqué de giro? Cambiarlo» | hecho. Falta probarla con una persona (§7) |
 | 7 | **Documento real después:** «Tu repositorio ahora trae X: puedes sacar las reglas de ahí» y el botón «Sacar reglas de X» de siempre | hecho (texto en «De dónde vienen las reglas») |
 | 8 | **Mensajes:** «Tú confirmaste esta regla: el código tiene que seguirla» en el reporte; «Preparar todo» dice «Primero dime qué reglas propuestas aplican» | hecho |
-| 9 | **Camino externo** (`docs/Requisitos_propuestos.md` en el repo) | **pendiente**: el camino de la app cubre a todos; esto solo sirve a gente técnica |
+| 9 | **Camino externo** (`docs/Requisitos_propuestos.md` en el repo) | hecho. `find_documents` lo reconoce (solo ese nombre de Markdown, después de los PDF o Word del equipo de la misma carpeta); «Sacar reglas de Requisitos_propuestos.md» y el análisis (`reglas_auto.pending_document` / `run`) lo leen **sin IA** con `reglas_propuestas.from_markdown` y salen reglas iguales a las de la app: `origen = "propuesta"`, `tema` y la pregunta de confirmación. Se guardan con `RulesStore.save_upload` como cualquier documento; la memoria de respuestas se aplica igual. No hay flujo aparte |
 | 10 | Guías | hecho (`GUIA_REGLAS_DE_NEGOCIO.md` §4) |
 
 Endpoints nuevos: `GET`/`POST /api/projects/{id}/reglas/propuesta` (giros y lo que supone el programa / confirmar o
 cambiar el giro: si no cambió, no se llama a la IA) y `POST /api/projects/{id}/reglas/confirmar` (`ids` + `si`/`no`).
-Pruebas: `backend/tests/test_reglas_propuestas.py` (14) y `frontend/tests/unit/steps.test.ts`.
+Pruebas: `backend/tests/test_reglas_propuestas.py` (19, 5 del camino externo), `frontend/tests/unit/steps.test.ts` y
+`frontend/tests/unit/rules.test.ts` (`isProposedDoc`, `proposalDetail`).
 
 ### Huecos que salieron al construirlo
 
@@ -454,7 +465,7 @@ Pruebas: `backend/tests/test_reglas_propuestas.py` (14) y `frontend/tests/unit/s
 |---|---|---|
 | 16 | El mapa le pasaba a la IA **qué rol entra a cada ruta** y si pide sesión. Salieron reglas como «Solo el gerente consulta la auditoría»: copiadas del código, siempre se cumplirían | Ya no se le pasan. Los permisos salen del nombre del rol y del giro («un cajero cobra pero no cambia precios») y cada uno lleva su pregunta de sí o no |
 | 17 | La base CRUD no traía el bloqueo por intentos fallidos ni la bitácora con valor anterior y nuevo; el paquete de inventario no decía cómo se calcula el costo | Agregados, con su número de ejemplo y su pregunta |
-| 18 | `mapa.build` se cae (`KeyError: 'app'`) si el repo tiene `app.py` **y** una carpeta `app/` | Error que ya existía; **sin corregir**. Afecta también al arnés y a las pruebas de esos repos |
+| 18 | `mapa.build` se cae (`KeyError: 'app'`) si el repo tiene `app.py` **y** una carpeta `app/` | Corregido: los dos módulos se llaman «app» y el índice por nombre guardaba solo el paquete; el router propio ahora se lee del mismo módulo. Prueba: `test_mapa.py::test_app_py_y_carpeta_app_juntos` |
 | 19 | Todas las reglas de permisos salen con pregunta: en inventario, 10 de 25 | Aceptable (son de sí o no), pero es la pantalla más larga: medirlo con una persona |
 
 ---
@@ -492,4 +503,7 @@ ayuda. Está bien si confirma el giro y las reglas en menos de 5 minutos y sin p
   «Escribe una regla con tus palabras».
 - «Sí, todas aplican» es rápido, pero la persona puede tocarlo sin leer. La concordancia («¿Se le puede creer al
   programa?») y el aviso de reglas que cambiaron entre análisis siguen siendo la red de seguridad.
-- Solo repos con FastAPI, Flask o Django, igual que el resto del módulo de reglas.
+- Proponer solo necesita modelos o rutas: también se propone en repos sin FastAPI, Flask ni Django (p. ej. módulos de
+  Odoo, cuyos modelos `_name`/`_inherit` y `fields.*` ya lee el mapa). Lo que sigue necesitando uno de esos tres es que
+  IA voy **escriba las pruebas** (el arnés): en esos repos la tarjeta lo avisa y las reglas se comprueban con las pruebas
+  del equipo.

@@ -143,7 +143,7 @@ export function JobView({ jobId }: { jobId: string }) {
             {done && job.repo_id && job.report_id && (
               <>
                 <Link to={paths.analyze()} className={buttonClass('secondary')}>
-                  Nuevo análisis
+                  Nuevo preanálisis
                 </Link>
                 <Link to={paths.report(job.repo_id, job.report_id)} className={buttonClass('primary')}>
                   Ver reporte <Icon name="arrow" className="w-4 h-4" />

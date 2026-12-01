@@ -1,8 +1,11 @@
 import asyncio
 import json
+import os
 import random
 import re
 import sqlite3
+import subprocess
+import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response, WebSocket, WebSocketDisconnect
@@ -220,11 +223,42 @@ async def reanalyze(repo_id: str, user_id: UserId, conn: Db, jobs: Jobs, setting
         return JobStarted(job_id=_start(conn, jobs, settings, user_id, repo["url"], repo["branch"], analyzers=analyzers).id)
 
 
+_WSL_CACHE_S = 60
+_wsl_cache: tuple[float, list[str] | None] | None = None
+
+
+def wsl_distros() -> list[str] | None:
+    """Distribuciones de WSL instaladas (`wsl -l -q`), o None si wsl.exe no está o no responde. Se recuerda 60 s."""
+    global _wsl_cache
+    now = time.monotonic()
+    if _wsl_cache and now - _wsl_cache[0] < _WSL_CACHE_S:
+        return _wsl_cache[1]
+    try:
+        # WSL_UTF8=1: si no, wsl.exe escribe la lista en UTF-16
+        out = subprocess.run(["wsl.exe", "-l", "-q"], capture_output=True, timeout=10, env={**os.environ, "WSL_UTF8": "1"}, check=False)
+        names = [n.strip().strip("\x00") for n in out.stdout.decode("utf-8", "replace").splitlines()]
+        found: list[str] | None = [n for n in names if n] if out.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired):
+        found = None
+    _wsl_cache = (now, found)
+    return found
+
+
 def sandbox_service(settings: Settings) -> dict:
-    """Dónde corren pytest, coverage y pip-audit (app.analysis.sandbox)."""
+    """Dónde corren pytest, coverage y pip-audit (app.analysis.sandbox). Con WSL comprueba que la distribución exista."""
     if settings.sandbox == "off":
         return {"id": "sandbox", "name": "Sandbox", "role": "pytest, coverage y pip-audit simulados (SANDBOX=off)", "status": "standby", "label": "Apagado"}
-    name = f"Sandbox WSL2 ({settings.sandbox_wsl_distro})" if settings.sandbox == "wsl" else "Sandbox Docker"
+    if settings.sandbox == "docker":
+        return {"id": "sandbox", "name": "Sandbox Docker", "role": "Ejecuta pytest, coverage y pip-audit", "status": "ok", "label": "Activo"}
+    distro = settings.sandbox_wsl_distro
+    name = f"Sandbox WSL2 ({distro})"
+    installed = wsl_distros()
+    if installed is None:
+        return {"id": "sandbox", "name": name, "role": "WSL no responde en este equipo: instálalo o revisa que esté encendido", "status": "down", "label": "Sin WSL"}
+    if distro.lower() not in (d.lower() for d in installed):
+        others = ", ".join(installed) or "ninguna"
+        role = f"No hay una distribución «{distro}» en WSL (instaladas: {others}). Corrige SANDBOX_WSL_DISTRO en backend/.env"
+        return {"id": "sandbox", "name": name, "role": role, "status": "down", "label": "No encontrada"}
     return {"id": "sandbox", "name": name, "role": "Ejecuta pytest, coverage y pip-audit", "status": "ok", "label": "Activo"}
 
 

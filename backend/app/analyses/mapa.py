@@ -78,6 +78,8 @@ VIEWSET_BASES = {
     "ReadOnlyModelViewSet": ("list", "retrieve"),
 }
 VIEW_METHODS = ("get", "post", "put", "patch", "delete")
+# Clases base de los modelos de Odoo (`from odoo import models`)
+ODOO_BASES = {"models.Model", "models.TransientModel", "models.AbstractModel"}
 
 
 # ───────────────────────── Resultado ─────────────────────────
@@ -123,7 +125,7 @@ class Column:
 class Model:
     name: str
     table: str
-    kind: str  # sqlalchemy | sqlmodel | django
+    kind: str  # sqlalchemy | sqlmodel | django | odoo | sql (CREATE TABLE escrito a mano, p. ej. con sqlite3)
     file: str
     line: int
     fields: list[Column] = field(default_factory=list)
@@ -654,7 +656,12 @@ class _Builder:
                     key = self.router_key(m, var)
                     if key is None:
                         continue
-                    info = self.by_name[key[0]].routers[key[1]]
+                    # El router propio se lee de este módulo y no por su nombre: con `app.py` y una carpeta `app/` los
+                    # dos se llaman «app» y `by_name` guarda solo el paquete (el que gana en Python al importar)
+                    owner = m if key[0] == m.name else self.by_name.get(key[0])
+                    info = owner.routers.get(key[1]) if owner else None
+                    if info is None:
+                        continue
                     kind = info[0]
                     path = _str(dec.args[0]) if dec.args else _str(_kw(dec, "path") or _kw(dec, "rule"))
                     if path is None:
@@ -821,6 +828,10 @@ class _Builder:
         sqlmodel = self._closure(names, {"SQLModel"})
         pydantic = self._closure(names, {"BaseModel", "RootModel"})
         drf = self._closure(names, {"Serializer", "ModelSerializer", "HyperlinkedModelSerializer"})
+        # Módulos de Odoo (`from odoo import models, fields`): su `models.Model` no es el de Django. Un mismo modelo
+        # (`_name` / `_inherit = "sale.order"`) se extiende en varios módulos: se junta en uno con todos sus campos
+        odoo_modules = {m.path for m in self.modules if any(mod == "odoo" or mod.startswith("odoo.") for mod, _ in m.imports.values())}
+        odoo: dict[str, Model] = {}
 
         def inherited(cls: ast.ClassDef, read, stop: set[str], seen: frozenset = frozenset()) -> list[Column]:
             """Campos de las clases base del proyecto (SQLModel, mixins, abstractas) y después los propios."""
@@ -837,7 +848,17 @@ class _Builder:
         for m, cls in classes:
             table = next((_str(n.value) for n in cls.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__tablename__" for t in n.targets)), None)
             is_table = any(k.arg == "table" and isinstance(k.value, ast.Constant) and k.value.value for k in cls.keywords)
-            if cls.name in sqlmodel:
+            if m.path in odoo_modules and any(_name(b) in ODOO_BASES for b in cls.bases):
+                # Solo los modelos que guardan datos (no asistentes `TransientModel` ni mixins `AbstractModel`)
+                name = self._odoo_name(cls)
+                if name and any(_name(b) == "models.Model" for b in cls.bases):
+                    model = odoo.get(name)
+                    if model is None and len(odoo) < MAX_MODELS:
+                        model = odoo[name] = Model(name, name.replace(".", "_"), "odoo", m.path, cls.lineno)
+                    if model is not None:
+                        known = {f.name for f in model.fields}
+                        model.fields += [f for f in self._odoo_fields(cls) if f.name not in known]
+            elif cls.name in sqlmodel:
                 if is_table and len(self.map.models) < MAX_MODELS:
                     self.map.models.append(Model(cls.name, table or cls.name.lower(), "sqlmodel", m.path, cls.lineno, inherited(cls, self._sa_fields, {"SQLModel"})))
                 elif not is_table and len(self.map.schemas) < MAX_SCHEMAS:
@@ -853,6 +874,60 @@ class _Builder:
                     self.map.schemas.append(Schema(cls.name, "pydantic", m.path, cls.lineno, inherited(cls, self._pydantic_fields, {"BaseModel"})))
             elif cls.name in drf and len(self.map.schemas) < MAX_SCHEMAS:
                 self.map.schemas.append(Schema(cls.name, "drf", m.path, cls.lineno, self._drf_fields(cls)))
+        self.map.models += list(odoo.values())[: max(0, MAX_MODELS - len(self.map.models))]
+
+    @staticmethod
+    def _odoo_name(node: ast.ClassDef) -> str | None:
+        """El nombre técnico del modelo de Odoo: `_name`, o el primero de `_inherit` si solo extiende uno existente."""
+        values: dict[str, ast.AST] = {}
+        for n in node.body:
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+                values[n.targets[0].id] = n.value
+        for attr in ("_name", "_inherit"):
+            value = values.get(attr)
+            if isinstance(value, ast.List | ast.Tuple) and value.elts:
+                value = value.elts[0]
+            name = _str(value)
+            if name:
+                return name
+        return None
+
+    @staticmethod
+    def _odoo_fields(node: ast.ClassDef) -> list[Column]:
+        """`partner_id = fields.Many2one("res.partner", required=True)` → Column (el modelo relacionado va en foreign_key)."""
+        out: list[Column] = []
+        for n in node.body:
+            if not (isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.Call)):
+                continue
+            call = n.value
+            if not _name(call.func).startswith("fields."):
+                continue
+            kind = _last(call.func)
+            col = Column(n.targets[0].id, kind)
+            if kind in ("Many2one", "One2many", "Many2many"):
+                comodel = _kw(call, "comodel_name") or (call.args[0] if call.args else None)
+                col.foreign_key = _str(comodel) or ""
+            col.required = bool(_bool_kw(call, "required"))
+            col.default = _unparse(_kw(call, "default"))
+            out.append(col)
+        return out
+
+    def sql_models(self, sql_files: dict[str, str]) -> None:
+        """Tablas de CREATE TABLE escritos a mano (strings del código y archivos .sql) que ningún modelo del ORM ya declara."""
+        seen = {m.table.lower() for m in self.map.models}
+        found: list[Model] = []
+        for m in self.modules:
+            if m.is_test:
+                continue
+            for node in ast.walk(m.tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and "table" in node.value.lower():
+                    found += sql_tables(node.value, m.path, node.lineno)
+        for path, text in sql_files.items():
+            found += sql_tables(text, path)
+        for model in found:
+            if model.table.lower() not in seen and len(self.map.models) < MAX_MODELS:
+                seen.add(model.table.lower())
+                self.map.models.append(model)
 
     @staticmethod
     def _closure(names: dict[str, set[str]], roots: set[str]) -> set[str]:
@@ -1195,6 +1270,109 @@ def _skip(path: str) -> bool:
     return any(part in SKIP_DIRS or part.startswith(".") for part in parts[:-1])
 
 
+# ───────────────────────── Tablas de SQL escrito a mano ─────────────────────────
+# Muchos proyectos (sobre todo escolares) no usan ORM: crean sus tablas con sqlite3 y un CREATE TABLE dentro de un texto,
+# o en un archivo .sql. Sin leerlas, el mapa no tiene entidades y nadie sabe qué datos guarda el sistema (al proponer
+# reglas, la IA solo veía rutas como «/add» y no proponía nada).
+
+MAX_SQL_FILES = 20
+SQL_CREATE = re.compile(r"\bcreate\s+(?:temp(?:orary)?\s+)?table\s+(?:if\s+not\s+exists\s+)?(?:[`\"\[]?\w+[`\"\]]?\.)?[`\"\[]?(\w+)[`\"\]]?\s*\(", re.IGNORECASE)
+SQL_CONSTRAINT = re.compile(r"^(primary\s+key|foreign\s+key|unique|check|constraint)\b", re.IGNORECASE)
+SQL_REFERENCES = re.compile(r"\breferences\s+[`\"\[]?(\w+)[`\"\]]?\s*(?:\(\s*[`\"\[]?(\w+)[`\"\]]?\s*\))?", re.IGNORECASE)
+SQL_DEFAULT = re.compile(r"\bdefault\s+('(?:[^']|'')*'|\([^)]*\)|[^\s,]+)", re.IGNORECASE)
+SQL_NAMES = re.compile(r"\(([^)]*)\)")
+
+
+def _sql_split(body: str) -> list[str]:
+    """Las piezas de «(a INT, b TEXT, CHECK (x IN (1, 2)))» separadas por las comas de primer nivel."""
+    parts, depth, start, quote = [], 0, 0, ""
+    for i, ch in enumerate(body):
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(body[start:i])
+            start = i + 1
+    parts.append(body[start:])
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _sql_body(text: str, open_paren: int) -> str | None:
+    """Lo que va entre el paréntesis en `open_paren` y el que lo cierra; None si no cierra."""
+    depth, quote = 0, ""
+    for i in range(open_paren, len(text)):
+        ch = text[i]
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return text[open_paren + 1 : i]
+    return None
+
+
+def _sql_columns(body: str) -> list[Column]:
+    columns: dict[str, Column] = {}
+    constraints: list[str] = []
+    for part in _sql_split(body):
+        if SQL_CONSTRAINT.match(part):
+            constraints.append(part)
+            continue
+        words = part.split()
+        name = words[0].strip('`"[]')
+        if not re.fullmatch(r"\w+", name):
+            continue
+        rest = part[len(words[0]) :]
+        kind = words[1] if len(words) > 1 and re.fullmatch(r"[A-Za-z]\w*(\(.*\))?", words[1]) and words[1].lower() not in ("primary", "not", "unique", "references", "default", "check") else ""
+        default = SQL_DEFAULT.search(rest)
+        ref = SQL_REFERENCES.search(rest)
+        primary = bool(re.search(r"\bprimary\s+key\b", rest, re.IGNORECASE))
+        columns[name.lower()] = Column(
+            name=name,
+            type=kind,
+            required=bool(re.search(r"\bnot\s+null\b", rest, re.IGNORECASE)) and not default and not primary,
+            unique=bool(re.search(r"\bunique\b", rest, re.IGNORECASE)),
+            primary_key=primary,
+            foreign_key=f"{ref.group(1)}.{ref.group(2) or 'id'}" if ref else "",
+            default=default.group(1) if default else "",
+        )
+    # Restricciones de la tabla: PRIMARY KEY (a), UNIQUE (a), FOREIGN KEY (a) REFERENCES t(b)
+    for c in constraints:
+        names = SQL_NAMES.search(c)
+        cols = [n.strip().strip('`"[]').lower() for n in names.group(1).split(",")] if names else []
+        low = c.lower()
+        if low.startswith("primary"):
+            for n in cols:
+                if n in columns:
+                    columns[n].primary_key = True
+        elif "unique" in low.split("(")[0] and len(cols) == 1 and cols[0] in columns:
+            columns[cols[0]].unique = True
+        elif "foreign" in low and (ref := SQL_REFERENCES.search(c)) and len(cols) == 1 and cols[0] in columns:
+            columns[cols[0]].foreign_key = f"{ref.group(1)}.{ref.group(2) or 'id'}"
+    return list(columns.values())
+
+
+def sql_tables(text: str, file: str, line: int = 1) -> list[Model]:
+    """Las tablas de los CREATE TABLE de un texto (un string de Python o un archivo .sql)."""
+    out: list[Model] = []
+    for m in SQL_CREATE.finditer(text):
+        body = _sql_body(text, m.end() - 1)
+        if body is None:
+            continue
+        table = m.group(1)
+        out.append(Model(table, table, "sql", file, line + text.count("\n", 0, m.start()), _sql_columns(body)))
+    return out
+
+
 # Lo que usa una app que responde páginas (formularios) en lugar de JSON: (módulo, nombre importado)
 HTML_IMPORTS = {("flask", "render_template"), ("flask", "flash"), ("django.shortcuts", "render")}
 
@@ -1206,7 +1384,7 @@ def _renders_html(m: _Module) -> bool:
 def build(root: Path, files: list[str] | None = None) -> ProjectMap:
     """Mapa del repo en `root`. `files` = rutas relativas (las del clon); None = recorrer la carpeta."""
     if files is None:
-        files = [p.relative_to(root).as_posix() for p in root.rglob("*.py") if p.is_file()]
+        files = [p.relative_to(root).as_posix() for pattern in ("*.py", "*.sql") for p in root.rglob(pattern) if p.is_file()]
         # Los archivos que marcan dónde está el código (source_root): solo la raíz y el primer nivel
         files += [p.relative_to(root).as_posix() for m in SOURCE_MARKERS for pattern in (m, f"*/{m}") for p in root.glob(pattern) if p.is_file()]
     prefix = source_root(files, root)
@@ -1245,6 +1423,14 @@ def build(root: Path, files: list[str] | None = None) -> ProjectMap:
     b.django_endpoints()
     b.map.endpoints = b.map.endpoints[:MAX_ENDPOINTS]
     b.models_and_schemas()
+    sql_files: dict[str, str] = {}
+    for path in sorted(f for f in files if f.lower().endswith(".sql") and not _skip(f) and not _is_test(f))[:MAX_SQL_FILES]:
+        try:
+            if (root / path).stat().st_size <= MAX_FILE_BYTES:
+                sql_files[path] = (root / path).read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            continue
+    b.sql_models(sql_files)
     b.roles()
     b.places()
     b.fixtures()

@@ -67,13 +67,18 @@ OAuth App (lo más limpio: una OAuth App para desarrollo y otra para producción
 
 ## Flujo de login
 
-1. El frontend pide `POST /api/auth/github/authorize`; el backend genera un `state` (un solo uso, 10 min)
+0. La pantalla de inicio de sesión muestra el aviso de privacidad (`GET /api/auth/privacy`: versión vigente y proveedores
+   de IA que reciben datos). Sin **Acepto** no se puede seguir.
+1. El frontend pide `POST /api/auth/github/authorize` con `{"privacy_notice": "<versión aceptada>"}` (sin la vigente:
+   `428 privacy_not_accepted`); el backend genera un `state` (un solo uso, 10 min) que guarda esa versión
    y devuelve la URL de autorización de GitHub (`scope=repo read:user user:email`).
 2. GitHub regresa al frontend en `/github/callback?code&state`; el frontend comprueba que el `state` sea el
    que inició y lo envía a `POST /api/auth/github/callback`.
 3. El backend canjea el `code`, crea o actualiza el usuario, guarda el token de GitHub **cifrado** (Fernet)
    en SQLite y devuelve el token de sesión de la app. El token de GitHub y el `client_secret` nunca llegan
-   al navegador.
+   al navegador. Solo lo hace si el `state` traía la versión vigente del aviso; la anota en `users`
+   (`privacy_version`, `privacy_accepted_at`) y en el token de sesión: si el aviso cambia de versión
+   (`app/privacidad.py`), las sesiones anteriores responden `401 privacy_outdated` y hay que volver a aceptarlo.
 
 Si el usuario revoca el acceso en GitHub, `/api/github/*` responde `409 github_not_connected` (no `401`,
 que el frontend interpreta como sesión vencida) y el frontend ofrece volver a autorizar.

@@ -29,8 +29,8 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to={paths.dashboard()} replace /> },
           { path: '/dashboard', handle: { title: 'Tablero' }, lazy: page(() => import('@/features/dashboard/pages/DashboardPage')) },
-          { path: '/analyze', handle: { title: 'Nuevo análisis' }, lazy: page(() => import('@/features/analysis/pages/AnalyzePage')) },
-          { path: '/analyze/jobs/:jobId', handle: { title: 'Nuevo análisis' }, lazy: page(() => import('@/features/analysis/pages/AnalyzePage')) },
+          { path: '/analyze', handle: { title: 'Nuevo preanálisis' }, lazy: page(() => import('@/features/analysis/pages/AnalyzePage')) },
+          { path: '/analyze/jobs/:jobId', handle: { title: 'Nuevo preanálisis' }, lazy: page(() => import('@/features/analysis/pages/AnalyzePage')) },
           { path: '/repos', handle: { title: 'Repositorios' }, lazy: page(() => import('@/features/repos/pages/ReposPage')) },
           { path: '/team', handle: { title: 'Equipo' }, lazy: page(() => import('@/features/team/pages/TeamPage')) },
           { path: '/join/:code', handle: { title: 'Unirse a un equipo' }, lazy: page(() => import('@/features/team/pages/JoinTeamPage')) },

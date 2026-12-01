@@ -1,7 +1,12 @@
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useLocation } from 'react-router'
 import { paths } from '@/shared/constants/paths'
 import { Button, Spinner } from '@/shared/ui'
+import { authApi } from '../api/auth.api'
 import { useGithubLogin } from '../hooks/useGithubLogin'
+import { acceptedVersion, clearAcceptance, DEFAULT_NOTICE, saveAcceptance } from '../utils/privacy'
+import { PrivacyNotice } from './PrivacyNotice'
 
 export function GithubMark({ className = 'w-5 h-5' }: { className?: string }) {
   return (
@@ -11,28 +16,64 @@ export function GithubMark({ className = 'w-5 h-5' }: { className?: string }) {
   )
 }
 
+const privacyQueryKey = ['auth', 'privacy'] as const
+
 export function LoginForm() {
   const location = useLocation()
+  // El aviso vigente y a quién se mandan los datos los dice el backend; si no responde, el de la configuración de ejemplo
+  const privacy = useQuery({ queryKey: privacyQueryKey, queryFn: authApi.privacy, staleTime: Infinity, retry: 1 })
+  const notice = privacy.data ?? DEFAULT_NOTICE
+  // Versión aceptada en este navegador: si el aviso cambió de versión, se vuelve a preguntar
+  const [accepted, setAccepted] = useState<string | null>(acceptedVersion)
+  const [refused, setRefused] = useState(false)
+  const ok = accepted === notice.version
   // Vuelve a la página que pidió login, o al tablero
-  const login = useGithubLogin((location.state as { from?: string } | null)?.from ?? paths.dashboard())
+  const login = useGithubLogin((location.state as { from?: string } | null)?.from ?? paths.dashboard(), () => {
+    clearAcceptance()
+    setAccepted(null)
+    void privacy.refetch()
+  })
   const busy = login.isPending || login.isSuccess
 
   return (
-    <div className="w-full max-w-sm animate-fade-in">
+    <div className="w-full max-w-md animate-fade-in">
       <div className="lg:hidden flex items-center gap-3 mb-8">
         <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white grid place-items-center font-extrabold text-sm">IA</div>
         <span className="text-xl font-bold">IA voy</span>
       </div>
       <h1 className="text-2xl font-bold tracking-tight">Inicia sesión</h1>
-      <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 mb-8">Entra con tu cuenta de GitHub para analizar tus repositorios, incluidos los privados.</p>
+      <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 mb-6">Entra con tu cuenta de GitHub para analizar tus repositorios, incluidos los privados.</p>
+      <div className="mb-6">
+        <PrivacyNotice
+          notice={notice}
+          accepted={ok}
+          refused={refused}
+          onAccept={() => {
+            saveAcceptance(notice.version)
+            setAccepted(notice.version)
+            setRefused(false)
+          }}
+          onRefuse={() => {
+            clearAcceptance()
+            setAccepted(null)
+            setRefused(true)
+          }}
+        />
+      </div>
       <Button
-        onClick={() => login.mutate()}
-        disabled={busy}
+        onClick={() => login.mutate(notice.version)}
+        disabled={busy || !ok}
+        aria-describedby={ok ? undefined : 'aviso-pendiente'}
         className="w-full py-3 bg-slate-900 hover:bg-slate-800 active:bg-slate-950 shadow-slate-900/20 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
       >
         {busy ? <Spinner /> : <GithubMark />}
         Continuar con GitHub
       </Button>
+      {!ok && (
+        <p id="aviso-pendiente" className="mt-2 text-sm text-slate-500">
+          Primero acepta el aviso de privacidad.
+        </p>
+      )}
       <p className="mt-4 text-xs text-slate-400">Si ya tienes la sesión de GitHub abierta en este navegador, solo tendrás que autorizar a IA voy la primera vez.</p>
     </div>
   )

@@ -29,7 +29,7 @@ export default function DashboardPage() {
   const newAnalysis = (
     <Link to={paths.analyze()} className={buttonClass('primary')}>
       <Icon name="plus" className="w-4 h-4" />
-      Nuevo análisis
+      Nuevo preanálisis
     </Link>
   )
 

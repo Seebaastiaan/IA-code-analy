@@ -484,6 +484,8 @@ class ProposalOptions(BaseModel):
     # Se puede proponer (o volver a proponer); si no, `reason` dice por qué en una frase
     can_propose: bool = False
     reason: str | None = None
+    # Lo que no se podrá hacer solo con las reglas propuestas (p. ej. Odoo: sin pruebas escritas por IA voy)
+    limits: str | None = None
 
 
 def _proposal_block(current: ProjectRules) -> str | None:
@@ -511,7 +513,7 @@ def proposal_options(project_id: str, store: Analyses, user_id: UserId, settings
     stored = current.uploaded.proposal if current.uploaded else None
     return ProposalOptions(
         services=options, current=stored or proposal_view(propuestas.default_proposal(mp)), detected_roles=propuestas.roles_of(mp),
-        can_propose=reason is None, reason=reason,
+        can_propose=reason is None, reason=reason, limits=propuestas.limits(mp),
     )
 
 
@@ -562,7 +564,7 @@ async def propose_rules(
         code, message = LLM_ERRORS.get(exc.kind or "", ("llm_unavailable", f"La IA no pudo proponer las reglas: {exc}"))
         raise ApiError(503, code, message) from exc
     if not result.count:
-        raise ApiError(422, "no_rules", "No encontré reglas que proponer para tu proyecto")
+        raise ApiError(422, "no_rules", propuestas.why_no_rules(mp))
     _, messages = await asyncio.to_thread(auto.save_proposal, settings, project_id, user_id, result.content, llm, True)
     n = f"{result.count} regla{'s' if result.count != 1 else ''}"
     return _project_rules(store, settings, project_id).model_copy(update={"messages": [f"Te propuse {n}", *messages]})
