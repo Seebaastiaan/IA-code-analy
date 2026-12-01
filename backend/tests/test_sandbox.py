@@ -171,12 +171,28 @@ def test_formulario_sin_sandbox_simula(client, fake_run):
     assert not run.closed  # nunca se arrancó
 
 
-def test_health_muestra_el_sandbox(client, settings):
-    [svc] = [s for s in client.get("/api/health").json()["services"] if s["id"] == "sandbox"]
-    assert svc["label"] == "Apagado"
+def test_health_muestra_el_sandbox(client, settings, monkeypatch):
+    from app.analysis import router
+
+    def sandbox():
+        [svc] = [s for s in client.get("/api/health").json()["services"] if s["id"] == "sandbox"]
+        return svc
+
+    assert sandbox()["label"] == "Apagado"
     settings.sandbox = "wsl"
-    [svc] = [s for s in client.get("/api/health").json()["services"] if s["id"] == "sandbox"]
+    settings.sandbox_wsl_distro = "Ubuntu-24.04"
+    monkeypatch.setattr(router, "wsl_distros", lambda: ["Ubuntu-24.04", "docker-desktop"])
+    svc = sandbox()
     assert svc["status"] == "ok" and "WSL2" in svc["name"]
+
+    # La distribución del .env no está instalada (se llama distinto): se avisa en vez de decir «Activo»
+    monkeypatch.setattr(router, "wsl_distros", lambda: ["Ubuntu", "docker-desktop"])
+    svc = sandbox()
+    assert svc["status"] == "down" and svc["label"] == "No encontrada"
+    assert "Ubuntu-24.04" in svc["role"] and "Ubuntu, docker-desktop" in svc["role"] and "SANDBOX_WSL_DISTRO" in svc["role"]
+
+    monkeypatch.setattr(router, "wsl_distros", lambda: None)
+    assert sandbox()["label"] == "Sin WSL"
 
 
 def test_codigo_en_subcarpeta_los_resultados_salen_con_rutas_del_repo():

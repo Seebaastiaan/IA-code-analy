@@ -196,13 +196,35 @@ def roles_of(mp: mapa.ProjectMap) -> list[str]:
     return list(dict.fromkeys(r.strip() for r in mp.roles if r.strip()))[:8]
 
 
+def is_odoo(mp: mapa.ProjectMap) -> bool:
+    return any(m.kind == "odoo" for m in mp.models)
+
+
 def unsupported(mp: mapa.ProjectMap) -> str | None:
-    """Por qué no se proponen reglas (en una frase), o None si se puede."""
-    if not mp.framework:
-        return "Tu proyecto no usa FastAPI, Flask ni Django: todavía no puedo comprobar sus reglas."
+    """
+    Por qué no se proponen reglas (en una frase), o None si se puede. Proponerlas solo necesita los nombres del mapa
+    (modelos y rutas); el framework web solo hace falta para que IA voy escriba las pruebas (ver `limits`).
+    """
     if not mp.models and not mp.endpoints:
         return "No encontré datos ni rutas en tu proyecto: no tengo de qué proponer reglas."
     return None
+
+
+def limits(mp: mapa.ProjectMap) -> str | None:
+    """Lo que no se podrá hacer solo con las reglas propuestas (en una frase), o None si no hay límites."""
+    if mp.framework:
+        return None
+    kind = "es de Odoo, no de FastAPI, Flask ni Django" if is_odoo(mp) else "no usa FastAPI, Flask ni Django"
+    return (
+        f"Tu proyecto {kind}: te propongo reglas y te digo dónde parecen estar en el código, pero todavía no puedo "
+        "escribir las pruebas que las comprueban. Se comprueban con las pruebas de tu equipo."
+    )
+
+
+def _framework_line(mp: mapa.ProjectMap) -> str:
+    if mp.framework:
+        return f"Framework: {mp.framework}"
+    return "Framework: Odoo (módulos)" if is_odoo(mp) else "Framework: ninguno reconocido"
 
 
 def default_proposal(mp: mapa.ProjectMap) -> reglas.Proposal:
@@ -212,12 +234,14 @@ def default_proposal(mp: mapa.ProjectMap) -> reglas.Proposal:
 
 def summary(mp: mapa.ProjectMap) -> str:
     """El mapa en texto, SOLO con nombres (sin obligatorios, únicos ni valores por defecto: eso es lo que el código ya hace)."""
-    lines = [f"Framework: {mp.framework}"]
+    lines = [_framework_line(mp)]
     lines.append("Entidades (modelos) y sus campos:")
     for m in mp.models[:MAX_ENTITIES]:
         fields = []
         for f in m.fields[:MAX_FIELDS]:
-            ref = f" → {f.foreign_key.split('.')[0]}" if f.foreign_key else ""
+            # SQLAlchemy/Django: «tabla.columna» → tabla. Odoo: el modelo relacionado ya es el nombre («res.partner»)
+            target = f.foreign_key if m.kind == "odoo" else f.foreign_key.split(".")[0]
+            ref = f" → {target}" if f.foreign_key else ""
             fields.append(f"{f.name}{ref}")
         lines.append(f"- {m.name}: {', '.join(fields) or '(sin campos reconocidos)'}")
     if len(mp.models) > MAX_ENTITIES:

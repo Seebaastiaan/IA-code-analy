@@ -78,6 +78,8 @@ VIEWSET_BASES = {
     "ReadOnlyModelViewSet": ("list", "retrieve"),
 }
 VIEW_METHODS = ("get", "post", "put", "patch", "delete")
+# Clases base de los modelos de Odoo (`from odoo import models`)
+ODOO_BASES = {"models.Model", "models.TransientModel", "models.AbstractModel"}
 
 
 # ───────────────────────── Resultado ─────────────────────────
@@ -123,7 +125,7 @@ class Column:
 class Model:
     name: str
     table: str
-    kind: str  # sqlalchemy | sqlmodel | django
+    kind: str  # sqlalchemy | sqlmodel | django | odoo
     file: str
     line: int
     fields: list[Column] = field(default_factory=list)
@@ -826,6 +828,10 @@ class _Builder:
         sqlmodel = self._closure(names, {"SQLModel"})
         pydantic = self._closure(names, {"BaseModel", "RootModel"})
         drf = self._closure(names, {"Serializer", "ModelSerializer", "HyperlinkedModelSerializer"})
+        # Módulos de Odoo (`from odoo import models, fields`): su `models.Model` no es el de Django. Un mismo modelo
+        # (`_name` / `_inherit = "sale.order"`) se extiende en varios módulos: se junta en uno con todos sus campos
+        odoo_modules = {m.path for m in self.modules if any(mod == "odoo" or mod.startswith("odoo.") for mod, _ in m.imports.values())}
+        odoo: dict[str, Model] = {}
 
         def inherited(cls: ast.ClassDef, read, stop: set[str], seen: frozenset = frozenset()) -> list[Column]:
             """Campos de las clases base del proyecto (SQLModel, mixins, abstractas) y después los propios."""
@@ -842,7 +848,17 @@ class _Builder:
         for m, cls in classes:
             table = next((_str(n.value) for n in cls.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__tablename__" for t in n.targets)), None)
             is_table = any(k.arg == "table" and isinstance(k.value, ast.Constant) and k.value.value for k in cls.keywords)
-            if cls.name in sqlmodel:
+            if m.path in odoo_modules and any(_name(b) in ODOO_BASES for b in cls.bases):
+                # Solo los modelos que guardan datos (no asistentes `TransientModel` ni mixins `AbstractModel`)
+                name = self._odoo_name(cls)
+                if name and any(_name(b) == "models.Model" for b in cls.bases):
+                    model = odoo.get(name)
+                    if model is None and len(odoo) < MAX_MODELS:
+                        model = odoo[name] = Model(name, name.replace(".", "_"), "odoo", m.path, cls.lineno)
+                    if model is not None:
+                        known = {f.name for f in model.fields}
+                        model.fields += [f for f in self._odoo_fields(cls) if f.name not in known]
+            elif cls.name in sqlmodel:
                 if is_table and len(self.map.models) < MAX_MODELS:
                     self.map.models.append(Model(cls.name, table or cls.name.lower(), "sqlmodel", m.path, cls.lineno, inherited(cls, self._sa_fields, {"SQLModel"})))
                 elif not is_table and len(self.map.schemas) < MAX_SCHEMAS:
@@ -858,6 +874,43 @@ class _Builder:
                     self.map.schemas.append(Schema(cls.name, "pydantic", m.path, cls.lineno, inherited(cls, self._pydantic_fields, {"BaseModel"})))
             elif cls.name in drf and len(self.map.schemas) < MAX_SCHEMAS:
                 self.map.schemas.append(Schema(cls.name, "drf", m.path, cls.lineno, self._drf_fields(cls)))
+        self.map.models += list(odoo.values())[: max(0, MAX_MODELS - len(self.map.models))]
+
+    @staticmethod
+    def _odoo_name(node: ast.ClassDef) -> str | None:
+        """El nombre técnico del modelo de Odoo: `_name`, o el primero de `_inherit` si solo extiende uno existente."""
+        values: dict[str, ast.AST] = {}
+        for n in node.body:
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+                values[n.targets[0].id] = n.value
+        for attr in ("_name", "_inherit"):
+            value = values.get(attr)
+            if isinstance(value, ast.List | ast.Tuple) and value.elts:
+                value = value.elts[0]
+            name = _str(value)
+            if name:
+                return name
+        return None
+
+    @staticmethod
+    def _odoo_fields(node: ast.ClassDef) -> list[Column]:
+        """`partner_id = fields.Many2one("res.partner", required=True)` → Column (el modelo relacionado va en foreign_key)."""
+        out: list[Column] = []
+        for n in node.body:
+            if not (isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.Call)):
+                continue
+            call = n.value
+            if not _name(call.func).startswith("fields."):
+                continue
+            kind = _last(call.func)
+            col = Column(n.targets[0].id, kind)
+            if kind in ("Many2one", "One2many", "Many2many"):
+                comodel = _kw(call, "comodel_name") or (call.args[0] if call.args else None)
+                col.foreign_key = _str(comodel) or ""
+            col.required = bool(_bool_kw(call, "required"))
+            col.default = _unparse(_kw(call, "default"))
+            out.append(col)
+        return out
 
     @staticmethod
     def _closure(names: dict[str, set[str]], roots: set[str]) -> set[str]:

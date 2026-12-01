@@ -122,6 +122,8 @@ export interface ProposalOptions {
   detected_roles: string[]
   can_propose: boolean
   reason: string | null
+  /** Lo que no se podrá hacer solo con las reglas propuestas (p. ej. Odoo: sin pruebas escritas por IA voy) */
+  limits: string | null
 }
 
 export type RuleKind = 'datos' | 'flujo' | 'calculo' | 'permisos' | 'auditoria' | 'integracion' | 'proceso'

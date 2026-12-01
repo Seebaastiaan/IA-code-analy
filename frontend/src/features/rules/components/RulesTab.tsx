@@ -6,7 +6,8 @@ import { cn } from '@/shared/utils/cn'
 import { useProjectRules, useReportRules } from '../api/rules.api'
 import { useFixRule } from '../hooks/useFixRule'
 import type { BusinessRuleResult, BusinessRules } from '../types'
-import { draftCount, filterRules, LEVEL, LIGHT, OUTCOME, plain, plainSummary, STATUS, testFunction, type StatusFilter } from '../utils/rules'
+import { draftCount, filterRules, LEVEL, LIGHT, OUTCOME, plain, plainSummary, RESULTS_ID, STATUS, testFunction, type StatusFilter } from '../utils/rules'
+import { RulesSettings } from './RulesSettings'
 
 const FILTERS: { value: StatusFilter; label: string }[] = [
   { value: 'todas', label: 'Todas' },
@@ -140,8 +141,26 @@ function RuleDetail({ rule, repoId }: { rule: BusinessRuleResult; repoId: string
   )
 }
 
-/** Vista Reglas del reporte: matriz regla → estado → evidencia (prueba o archivo:línea). */
+/**
+ * Pestaña Reglas del reporte: arriba todo el flujo de reglas de negocio de ESTE proyecto (los cuatro pasos de
+ * Configuración → Reglas: importar, preguntas y aprobación, preparar todo y resultado), y abajo lo que dijo este análisis.
+ */
 export function RulesTab({ repoId, reportId }: { repoId: string; reportId: string }) {
+  return (
+    <div className="mt-4 space-y-6">
+      <section aria-label="Reglas de negocio de este proyecto">
+        <RulesSettings repoId={repoId} inReport />
+      </section>
+      <RuleResults repoId={repoId} reportId={reportId} />
+    </div>
+  )
+}
+
+/**
+ * Lo que dijo este análisis de las reglas: matriz regla → estado → evidencia (prueba o archivo:línea). Sin reglas o con
+ * todas en borrador no muestra nada: el flujo de arriba ya dice qué hacer.
+ */
+function RuleResults({ repoId, reportId }: { repoId: string; reportId: string }) {
   const { data, error, isPending, refetch } = useReportRules(repoId, reportId)
   const [status, setStatus] = useState<StatusFilter>('todas')
   const [open, setOpen] = useState<string | null>(null)
@@ -156,36 +175,18 @@ export function RulesTab({ repoId, reportId }: { repoId: string; reportId: strin
   )
   if (!data.checked)
     return (
-      <Card className="mt-4">
+      <Card id={RESULTS_ID}>
         <EmptyState icon="clock" title="Este análisis es anterior a las reglas de negocio">
           Vuelve a analizar el repositorio para verificarlas.
         </EmptyState>
       </Card>
     )
-  if (!data.source)
-    return (
-      <Card className="mt-4">
-        <EmptyState icon="doc" title="Este proyecto todavía no tiene reglas de negocio">
-          En {settings} sube el documento de requisitos (o usa el del repositorio): el programa saca las reglas y solo te pregunta lo que no puede decidir.
-        </EmptyState>
-      </Card>
-    )
-  const drafts = draftCount(data.warnings)
-  if (!data.error && data.summary.total === 0 && drafts > 0)
-    return (
-      <Card className="mt-4">
-        <EmptyState icon="clock" title={`Tus ${drafts} reglas todavía no se comprueban`}>
-          <p>Están en borrador. Contesta sus preguntas y pulsa «Preparar todo»; después vuelve a analizar para ver aquí cuáles se cumplen.</p>
-          <Link to={paths.settings(repoId, 'reglas')} className="mt-3 inline-flex items-center gap-1.5 font-medium text-brand-600 dark:text-brand-300 hover:underline">
-            Ir a Reglas
-            <Icon name="arrow" className="w-4 h-4" />
-          </Link>
-        </EmptyState>
-      </Card>
-    )
+  // Sin reglas, o todas en borrador: los pasos de arriba (importar, preguntas y aprobación) dicen qué hacer
+  if (!data.source) return null
+  if (!data.error && data.summary.total === 0 && draftCount(data.warnings) > 0) return null
   if (data.error)
     return (
-      <Card className="mt-4 p-5">
+      <Card id={RESULTS_ID} className="p-5">
         <h2 className="font-semibold flex items-center gap-2 text-rose-600 dark:text-rose-400">
           <Icon name="alert" className="w-4 h-4" />
           {data.source} no es válido
@@ -199,7 +200,7 @@ export function RulesTab({ repoId, reportId }: { repoId: string; reportId: strin
   const { summary } = data
 
   return (
-    <Card className="mt-4 overflow-hidden">
+    <Card id={RESULTS_ID} className="overflow-hidden">
       <div className="p-4 sm:px-5 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between">
         <div className="min-w-0">
           <h2 className="font-semibold">Reglas de negocio · {data.project}</h2>
@@ -252,7 +253,7 @@ export function RulesTab({ repoId, reportId }: { repoId: string; reportId: strin
                   <span className="block mb-1.5">Qué tan grave es que la regla no se cumpla.</span>
                   <span className="block"><b>Alta:</b> toca dinero, seguridad, permisos o datos personales.</span>
                   <span className="block"><b>Media:</b> afecta la operación del negocio.</span>
-                  <span className="block"><b>Baja:</b> lo demás.</span>
+                  <span className="block"><b>Baja:</b> no toca dinero, seguridad ni datos personales, y el negocio sigue operando aunque falle (por ejemplo, un texto, un formato o un dato opcional).</span>
                   <span className="block mt-1.5 text-slate-500">En la nota de reglas de negocio una alta vale 3, una media 2 y una baja 1.</span>
                 </InfoTip>
               </th>

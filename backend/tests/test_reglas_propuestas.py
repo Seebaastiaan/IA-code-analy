@@ -85,6 +85,69 @@ def test_sin_nombres_conocidos_el_giro_es_otro():
     assert propuestas.unsupported(mapa.ProjectMap()) is not None
 
 
+ODOO_VENTAS = '''
+from odoo import api, fields, models
+
+
+class SaleOrder(models.Model):
+    _inherit = "sale.order"
+
+    intentos_timbrado = fields.Integer(default=0)
+    partner_factura_id = fields.Many2one("res.partner", required=True)
+
+
+class ColaPedidos(models.Model):
+    _name = "meli.order.queue"
+
+    name = fields.Char(required=True)
+    state = fields.Selection([("nuevo", "Nuevo"), ("hecho", "Hecho")])
+    order_id = fields.Many2one(comodel_name="sale.order")
+
+
+class Asistente(models.TransientModel):
+    _name = "meli.import.wizard"
+
+    archivo = fields.Binary()
+'''
+
+ODOO_STOCK = '''
+from odoo import fields, models
+
+
+class SaleOrder(models.Model):
+    _inherit = ["sale.order", "mail.thread"]
+
+    pack_id = fields.Char()
+'''
+
+
+def test_repo_de_odoo_se_le_proponen_reglas_y_avisa_que_no_escribe_las_pruebas(tmp_path):
+    # Módulos de Odoo: no es FastAPI/Flask/Django, pero sus modelos alcanzan para proponer (antes se bloqueaba)
+    for folder, source in (("ventas_mx", ODOO_VENTAS), ("stock_pack", ODOO_STOCK)):
+        (tmp_path / folder / "models").mkdir(parents=True)
+        (tmp_path / folder / "__manifest__.py").write_text("{'name': 'x', 'depends': ['sale']}", encoding="utf-8")
+        (tmp_path / folder / "models" / "pedidos.py").write_text(source, encoding="utf-8")
+    mp = mapa.build(tmp_path)
+    assert mp.framework is None
+
+    # `sale.order` se extiende en dos módulos: un solo modelo con los campos de ambos; los asistentes no cuentan
+    models = {m.name: m for m in mp.models}
+    assert set(models) == {"sale.order", "meli.order.queue"} and all(m.kind == "odoo" for m in models.values())
+    assert sorted(f.name for f in models["sale.order"].fields) == ["intentos_timbrado", "pack_id", "partner_factura_id"]
+    queue = {f.name: f for f in models["meli.order.queue"].fields}
+    assert queue["name"].required and queue["state"].type == "Selection" and queue["order_id"].foreign_key == "sale.order"
+
+    assert propuestas.unsupported(mp) is None
+    assert "Odoo" in propuestas.limits(mp) and "pruebas" in propuestas.limits(mp)
+    text = propuestas.summary(mp)
+    assert "Framework: Odoo" in text and "partner_factura_id → res.partner" in text
+    # Solo nombres: ni obligatorios ni valores por defecto
+    assert "required" not in text and "default" not in text
+
+    # Con FastAPI/Flask/Django no hay límites
+    assert propuestas.limits(mapa.build(SEED / "reservas_demo")) is None
+
+
 def test_a_la_ia_solo_le_llegan_nombres_no_lo_que_el_codigo_valida():
     mp = mapa.build(SEED / "reservas_demo")
     text = propuestas.summary(mp)

@@ -503,4 +503,7 @@ ayuda. Está bien si confirma el giro y las reglas en menos de 5 minutos y sin p
   «Escribe una regla con tus palabras».
 - «Sí, todas aplican» es rápido, pero la persona puede tocarlo sin leer. La concordancia («¿Se le puede creer al
   programa?») y el aviso de reglas que cambiaron entre análisis siguen siendo la red de seguridad.
-- Solo repos con FastAPI, Flask o Django, igual que el resto del módulo de reglas.
+- Proponer solo necesita modelos o rutas: también se propone en repos sin FastAPI, Flask ni Django (p. ej. módulos de
+  Odoo, cuyos modelos `_name`/`_inherit` y `fields.*` ya lee el mapa). Lo que sigue necesitando uno de esos tres es que
+  IA voy **escriba las pruebas** (el arnés): en esos repos la tarjeta lo avisa y las reglas se comprueban con las pruebas
+  del equipo.

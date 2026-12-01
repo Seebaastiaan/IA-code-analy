@@ -275,15 +275,18 @@ function RegexHelp() {
   )
 }
 
-/** Configuración → Reglas de negocio: cuatro pasos, uno a la vez, con la siguiente acción siempre a la vista. */
-export function RulesSettings({ repoId }: { repoId: string }) {
+/**
+ * Reglas de negocio de un proyecto: cuatro pasos, uno a la vez, con la siguiente acción siempre a la vista. Vive en
+ * Configuración → Reglas y en la pestaña Reglas del reporte (`inReport`: el paso «Resultado» baja a los resultados).
+ */
+export function RulesSettings({ repoId, inReport = false }: { repoId: string; inReport?: boolean }) {
   const { data, error, refetch, isPlaceholderData } = useProjectRules(repoId)
   if (error) return <ErrorState error={error} onRetry={() => void refetch()} />
   if (!data || isPlaceholderData) return <PageLoader />
-  return <RulesFlow repoId={repoId} data={data} />
+  return <RulesFlow repoId={repoId} data={data} inReport={inReport} />
 }
 
-function RulesFlow({ repoId, data }: { repoId: string; data: ProjectRules }) {
+function RulesFlow({ repoId, data, inReport }: { repoId: string; data: ProjectRules; inReport: boolean }) {
   const source = data.active === 'repo' ? data.repo : data.uploaded
   const rules = source?.valid ? source.rules : []
   const where = currentStep(rules)
@@ -324,7 +327,7 @@ function RulesFlow({ repoId, data }: { repoId: string; data: ProjectRules }) {
         <ReviewCard repoId={repoId} />
       </div>
       <div className={show(3)}>
-        <ResultStep repoId={repoId} />
+        <ResultStep repoId={repoId} inReport={inReport} />
       </div>
       <details className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
         <summary className="cursor-pointer text-sm font-medium text-slate-600 dark:text-slate-300">

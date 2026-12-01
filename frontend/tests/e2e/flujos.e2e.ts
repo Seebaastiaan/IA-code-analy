@@ -161,6 +161,8 @@ test('reglas de negocio: matriz del reporte y carga desde configuración', async
   await openReport(page)
   await page.getByRole('tab', { name: 'Reglas' }).click()
   await expect(page).toHaveURL(/tab=reglas/)
+  // El flujo de reglas del proyecto (los cuatro pasos de Configuración → Reglas) está en el reporte, sobre los resultados
+  await expect(page.getByRole('region', { name: 'Reglas de negocio de este proyecto' }).getByRole('button', { name: /^Paso 1:/ })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Reglas de negocio · API de pagos' })).toBeVisible()
   await expect(page.getByLabel('Resumen de reglas').getByText('2 no cumplen')).toBeVisible()
   await expect(page.getByText(/usa RN-099, que no está/)).toBeVisible()

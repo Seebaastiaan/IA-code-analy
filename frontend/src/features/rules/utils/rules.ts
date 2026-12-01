@@ -193,6 +193,9 @@ const count = (v: RulesValidation) => `${v.rules.length} regla(s) · ${v.project
  * (ya validadas): se mandan con el análisis y se usan si el repo no tiene un archivo válido.
  */
 /** Reglas en borrador según el aviso del análisis («13 regla(s) en borrador no se verifican…», app.analyses.reglas.drafts_note). */
+/** Id del bloque de resultados en la pestaña Reglas del reporte (el paso «Resultado» del flujo baja hasta ahí) */
+export const RESULTS_ID = 'resultado-reglas'
+
 export function draftCount(warnings: string[]): number {
   for (const w of warnings) {
     const m = /^(\d+) regla\(s\) en borrador/.exec(w)

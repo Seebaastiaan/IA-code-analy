@@ -7,6 +7,7 @@ import { Button, Card, Icon, Spinner } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { prepareQuery } from '../api/rules.api'
 import type { RulePreview } from '../types'
+import { RESULTS_ID } from '../utils/rules'
 import { currentStep, FLOW_STEPS, nextAction } from '../utils/steps'
 
 /**
@@ -81,8 +82,8 @@ export function RulesStepper({ repoId, rules, step, onStep, contradictions = 0 }
   )
 }
 
-/** Paso 4: el resultado vive en el reporte del último análisis. */
-export function ResultStep({ repoId }: { repoId: string }) {
+/** Paso 4: el resultado vive en el reporte del último análisis (dentro del reporte, justo debajo del flujo). */
+export function ResultStep({ repoId, inReport = false }: { repoId: string; inReport?: boolean }) {
   const navigate = useNavigate()
   const reanalyze = useMutation({
     mutationFn: (id: string) => reposApi.reanalyze(id),
@@ -96,9 +97,16 @@ export function ResultStep({ repoId }: { repoId: string }) {
         Cuando las reglas estén aprobadas y preparadas, analiza el repositorio: el reporte dice qué reglas se cumplen, cuáles no y qué corregir.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Link to={paths.report(repoId, 'latest', { tab: 'reglas' })} className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
-          Ver el último reporte de reglas
-        </Link>
+        {inReport ? (
+          <Button onClick={() => document.getElementById(RESULTS_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+            <Icon name="arrow" className="w-4 h-4 rotate-90" />
+            Ver el resultado de este análisis
+          </Button>
+        ) : (
+          <Link to={paths.report(repoId, 'latest', { tab: 'reglas' })} className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
+            Ver el último reporte de reglas
+          </Link>
+        )}
         {/* Analiza este mismo repo y lleva al avance (antes abría «Nuevo análisis» vacío y había que volver a elegirlo) */}
         <Button variant="secondary" onClick={() => reanalyze.mutate(repoId)} disabled={reanalyze.isPending}>
           {reanalyze.isPending ? <Spinner className="w-4 h-4" /> : <Icon name="play" className="w-4 h-4" />}

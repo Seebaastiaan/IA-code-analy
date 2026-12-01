@@ -222,7 +222,7 @@ export const handlers = [
   http.post(EP.rules.testFixCode(':projectId', ':ruleId'), route(() => fail(409, 'fix_unavailable', 'La corrección del código con IA no está disponible en la demo'))),
   // Reglas propuestas para repos sin requisitos: la demo no propone con IA. Sin estos, la petición se iba al backend
   // real (proxy de Vite) y, si estaba levantado, respondía 401 con el token simulado y cerraba la sesión.
-  http.get(EP.rules.proposal(':projectId'), route(() => json({ services: [], current: null, detected_roles: [], can_propose: false, reason: null }))),
+  http.get(EP.rules.proposal(':projectId'), route(() => json({ services: [], current: null, detected_roles: [], can_propose: false, reason: null, limits: null }))),
   http.post(EP.rules.proposal(':projectId'), route(() => fail(409, 'proposal_unavailable', 'Proponer reglas con IA no está disponible en la demo'))),
   http.post(EP.rules.confirm(':projectId'), route(() => fail(409, 'proposal_unavailable', 'Proponer reglas con IA no está disponible en la demo'))),
   http.post(EP.rules.answer(':projectId', ':ruleId'), route(async ({ request, params }) => {
