@@ -109,7 +109,7 @@ def run_proposal(settings: Settings, repo_id: str, project: str, user_id: str | 
         log.exception("Fallo al proponer reglas para %s", repo_id)
         return AutoImport(PROPOSAL, "  reglas: no se pudieron proponer; pídelas en Configuración → Reglas")
     if not result.count:
-        return AutoImport(PROPOSAL, "  reglas: no encontré reglas que proponer para tu proyecto")
+        return AutoImport(PROPOSAL, f"  reglas: no te propuse reglas. {propuestas.why_no_rules(mp)}")
     saved, _ = save_proposal(settings, repo_id, user_id, result.content, llm)
     if not saved:
         return AutoImport(PROPOSAL, "  reglas: el proyecto ya tiene reglas guardadas; no se reemplazaron")

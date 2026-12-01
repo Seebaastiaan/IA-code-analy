@@ -227,6 +227,16 @@ def _framework_line(mp: mapa.ProjectMap) -> str:
     return "Framework: Odoo (módulos)" if is_odoo(mp) else "Framework: ninguno reconocido"
 
 
+def why_no_rules(mp: mapa.ProjectMap) -> str:
+    """Por qué la IA no propuso ninguna regla (en una frase), para que la persona sepa qué hacer."""
+    if not mp.models:
+        return (
+            "No encontré qué datos guarda tu proyecto (ni modelos ni tablas), así que no supe de qué proponer reglas. "
+            "Si tienes un documento de requisitos, súbelo en Configuración → Reglas"
+        )
+    return "La IA no encontró reglas que proponer con los datos de tu proyecto. Vuelve a intentarlo o elige el giro de tu sistema en Configuración → Reglas"
+
+
 def default_proposal(mp: mapa.ProjectMap) -> reglas.Proposal:
     """Lo que supone el programa antes de preguntar (sin confirmar)."""
     return reglas.Proposal(services=tuple(guess(mp)), roles=tuple(roles_of(mp)), charges=charges_money(mp), confirmed=False)

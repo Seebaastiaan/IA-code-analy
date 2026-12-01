@@ -158,6 +158,30 @@ def test_a_la_ia_solo_le_llegan_nombres_no_lo_que_el_codigo_valida():
     assert "- POST /citas" in text.splitlines() and "roles: cliente, recepcion" not in text and "con sesión" not in text
 
 
+def test_las_tablas_de_sql_a_mano_le_dicen_a_la_ia_de_que_trata_el_sistema(tmp_path):
+    """CRUD-app: sin ORM, la IA solo veía «/add» y «/update/{id}» y no proponía nada."""
+    (tmp_path / "requirements.txt").write_text("flask\n", encoding="utf-8")
+    (tmp_path / "app.py").write_text(
+        "import sqlite3\nfrom flask import Flask\napp = Flask(__name__)\n"
+        "sqlite3.connect('s.db').execute('CREATE TABLE IF NOT EXISTS students (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, email TEXT, course TEXT)')\n"
+        "@app.route('/add', methods=['POST'])\ndef add():\n    return ''\n",
+        encoding="utf-8",
+    )
+    mp = mapa.build(tmp_path)
+    text = propuestas.summary(mp)
+    assert "- students: id, name, email, course" in text
+    # Lo que la tabla ya exige (NOT NULL, UNIQUE) tampoco se le da
+    assert all(word not in text.lower() for word in ("unique", "not null", "obligatorio"))
+    assert propuestas.guess(mp) == ["escuela"]
+
+
+def test_sin_reglas_dice_por_que():
+    sin_datos = mapa.ProjectMap(framework="flask", endpoints=[mapa.Endpoint("POST", "/add", "app:add", "app.py", 1)])
+    assert "No encontré qué datos guarda tu proyecto" in propuestas.why_no_rules(sin_datos)
+    con_datos = mapa.ProjectMap(framework="flask", models=[mapa.Model("students", "students", "sql", "app.py", 1)])
+    assert "La IA no encontró reglas" in propuestas.why_no_rules(con_datos)
+
+
 def test_cada_regla_propuesta_entra_con_la_pregunta_de_confirmacion():
     llm = FakeLLM(RESPUESTA)
     mp = mapa.build(SEED / "reservas_demo")

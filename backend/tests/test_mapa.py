@@ -409,5 +409,96 @@ def test_app_de_paginas_html_se_reconoce(tmp_path):
     assert mapa.build(SEED / "reservas_demo").html is False
 
 
+def test_tablas_de_sql_escrito_a_mano_son_entidades(tmp_path):
+    """CRUD-app: sin ORM, la tabla se crea con sqlite3 y un CREATE TABLE dentro de un texto."""
+    mp = build_from(tmp_path, {
+        "requirements.txt": "flask\n",
+        "StudentManagementSystem/app.py": """
+            import sqlite3
+            from flask import Flask
+            app = Flask(__name__)
+
+            def init_db():
+                con = sqlite3.connect('students.db')
+                con.execute('CREATE TABLE IF NOT EXISTS students (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, email TEXT, course TEXT)')
+                con.executescript('''
+                    CREATE TABLE IF NOT EXISTS "inscripciones" (
+                        id INTEGER PRIMARY KEY,
+                        student_id INTEGER NOT NULL REFERENCES students(id),
+                        grupo TEXT NOT NULL,
+                        estado TEXT NOT NULL DEFAULT 'activa' CHECK (estado IN ('activa', 'baja')),
+                        UNIQUE (student_id, grupo)
+                    );
+                ''')
+
+            @app.route('/add', methods=['POST'])
+            def add():
+                return ''
+        """,
+    })
+    tablas = {m.name: m for m in mp.models}
+    assert set(tablas) == {"students", "inscripciones"} and {m.kind for m in mp.models} == {"sql"}
+    assert [c.name for c in tablas["students"].fields] == ["id", "name", "email", "course"]
+    assert tablas["students"].fields[0].primary_key and tablas["students"].file == "StudentManagementSystem/app.py"
+    insc = {c.name: c for c in tablas["inscripciones"].fields}
+    assert list(insc) == ["id", "student_id", "grupo", "estado"]
+    assert insc["student_id"].foreign_key == "students.id" and insc["student_id"].required
+    # Con valor por defecto no es obligatorio; el CHECK con comas dentro no parte la columna
+    assert insc["estado"].default == "'activa'" and not insc["estado"].required
+    # Un UNIQUE de dos columnas no hace única a ninguna de las dos por separado
+    assert not insc["grupo"].unique
+
+
+def test_tablas_de_un_archivo_sql_y_sin_repetir_las_del_orm(tmp_path):
+    mp = build_from(tmp_path, {
+        "requirements.txt": "fastapi\nsqlalchemy\n",
+        "main.py": """
+            from fastapi import FastAPI
+            from sqlalchemy import Column, Integer, String
+            from sqlalchemy.orm import declarative_base
+            Base = declarative_base()
+            app = FastAPI()
+
+            class Producto(Base):
+                __tablename__ = "productos"
+                id = Column(Integer, primary_key=True)
+                nombre = Column(String)
+
+            @app.get("/productos")
+            def listar():
+                return []
+        """,
+        "database/init.sql": """
+            CREATE TABLE productos (id SERIAL PRIMARY KEY, nombre VARCHAR(50));
+            CREATE TABLE ventas (
+                id SERIAL PRIMARY KEY,
+                producto_id INT,
+                cantidad INT NOT NULL,
+                FOREIGN KEY (producto_id) REFERENCES productos (id)
+            );
+        """,
+        "tests/datos.sql": "CREATE TABLE prueba (id INT);",
+    })
+    # La del ORM gana (no se repite) y la de pruebas no cuenta
+    assert [(m.name, m.kind) for m in mp.models] == [("Producto", "sqlalchemy"), ("ventas", "sql")]
+    ventas = {c.name: c for c in mp.models[1].fields}
+    assert ventas["producto_id"].foreign_key == "productos.id" and ventas["cantidad"].required
+    # Línea 3: el archivo empieza con un salto de línea y «productos» va en la 2
+    assert mp.models[1].file == "database/init.sql" and mp.models[1].line == 3
+
+
+def test_un_texto_que_solo_menciona_una_tabla_no_es_entidad(tmp_path):
+    mp = build_from(tmp_path, {
+        "requirements.txt": "flask\n",
+        "app.py": """
+            from flask import Flask
+            app = Flask(__name__)
+            AYUDA = "Primero crea la tabla de alumnos"
+            ROTO = "CREATE TABLE sin_cerrar (id INT"
+        """,
+    })
+    assert mp.models == []
+
+
 def build_from(root: Path, files: dict[str, str]) -> mapa.ProjectMap:
     return mapa.build(write(root, files))

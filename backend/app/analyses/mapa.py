@@ -125,7 +125,7 @@ class Column:
 class Model:
     name: str
     table: str
-    kind: str  # sqlalchemy | sqlmodel | django | odoo
+    kind: str  # sqlalchemy | sqlmodel | django | odoo | sql (CREATE TABLE escrito a mano, p. ej. con sqlite3)
     file: str
     line: int
     fields: list[Column] = field(default_factory=list)
@@ -912,6 +912,23 @@ class _Builder:
             out.append(col)
         return out
 
+    def sql_models(self, sql_files: dict[str, str]) -> None:
+        """Tablas de CREATE TABLE escritos a mano (strings del código y archivos .sql) que ningún modelo del ORM ya declara."""
+        seen = {m.table.lower() for m in self.map.models}
+        found: list[Model] = []
+        for m in self.modules:
+            if m.is_test:
+                continue
+            for node in ast.walk(m.tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and "table" in node.value.lower():
+                    found += sql_tables(node.value, m.path, node.lineno)
+        for path, text in sql_files.items():
+            found += sql_tables(text, path)
+        for model in found:
+            if model.table.lower() not in seen and len(self.map.models) < MAX_MODELS:
+                seen.add(model.table.lower())
+                self.map.models.append(model)
+
     @staticmethod
     def _closure(names: dict[str, set[str]], roots: set[str]) -> set[str]:
         found = set()
@@ -1253,6 +1270,109 @@ def _skip(path: str) -> bool:
     return any(part in SKIP_DIRS or part.startswith(".") for part in parts[:-1])
 
 
+# ───────────────────────── Tablas de SQL escrito a mano ─────────────────────────
+# Muchos proyectos (sobre todo escolares) no usan ORM: crean sus tablas con sqlite3 y un CREATE TABLE dentro de un texto,
+# o en un archivo .sql. Sin leerlas, el mapa no tiene entidades y nadie sabe qué datos guarda el sistema (al proponer
+# reglas, la IA solo veía rutas como «/add» y no proponía nada).
+
+MAX_SQL_FILES = 20
+SQL_CREATE = re.compile(r"\bcreate\s+(?:temp(?:orary)?\s+)?table\s+(?:if\s+not\s+exists\s+)?(?:[`\"\[]?\w+[`\"\]]?\.)?[`\"\[]?(\w+)[`\"\]]?\s*\(", re.IGNORECASE)
+SQL_CONSTRAINT = re.compile(r"^(primary\s+key|foreign\s+key|unique|check|constraint)\b", re.IGNORECASE)
+SQL_REFERENCES = re.compile(r"\breferences\s+[`\"\[]?(\w+)[`\"\]]?\s*(?:\(\s*[`\"\[]?(\w+)[`\"\]]?\s*\))?", re.IGNORECASE)
+SQL_DEFAULT = re.compile(r"\bdefault\s+('(?:[^']|'')*'|\([^)]*\)|[^\s,]+)", re.IGNORECASE)
+SQL_NAMES = re.compile(r"\(([^)]*)\)")
+
+
+def _sql_split(body: str) -> list[str]:
+    """Las piezas de «(a INT, b TEXT, CHECK (x IN (1, 2)))» separadas por las comas de primer nivel."""
+    parts, depth, start, quote = [], 0, 0, ""
+    for i, ch in enumerate(body):
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(body[start:i])
+            start = i + 1
+    parts.append(body[start:])
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _sql_body(text: str, open_paren: int) -> str | None:
+    """Lo que va entre el paréntesis en `open_paren` y el que lo cierra; None si no cierra."""
+    depth, quote = 0, ""
+    for i in range(open_paren, len(text)):
+        ch = text[i]
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return text[open_paren + 1 : i]
+    return None
+
+
+def _sql_columns(body: str) -> list[Column]:
+    columns: dict[str, Column] = {}
+    constraints: list[str] = []
+    for part in _sql_split(body):
+        if SQL_CONSTRAINT.match(part):
+            constraints.append(part)
+            continue
+        words = part.split()
+        name = words[0].strip('`"[]')
+        if not re.fullmatch(r"\w+", name):
+            continue
+        rest = part[len(words[0]) :]
+        kind = words[1] if len(words) > 1 and re.fullmatch(r"[A-Za-z]\w*(\(.*\))?", words[1]) and words[1].lower() not in ("primary", "not", "unique", "references", "default", "check") else ""
+        default = SQL_DEFAULT.search(rest)
+        ref = SQL_REFERENCES.search(rest)
+        primary = bool(re.search(r"\bprimary\s+key\b", rest, re.IGNORECASE))
+        columns[name.lower()] = Column(
+            name=name,
+            type=kind,
+            required=bool(re.search(r"\bnot\s+null\b", rest, re.IGNORECASE)) and not default and not primary,
+            unique=bool(re.search(r"\bunique\b", rest, re.IGNORECASE)),
+            primary_key=primary,
+            foreign_key=f"{ref.group(1)}.{ref.group(2) or 'id'}" if ref else "",
+            default=default.group(1) if default else "",
+        )
+    # Restricciones de la tabla: PRIMARY KEY (a), UNIQUE (a), FOREIGN KEY (a) REFERENCES t(b)
+    for c in constraints:
+        names = SQL_NAMES.search(c)
+        cols = [n.strip().strip('`"[]').lower() for n in names.group(1).split(",")] if names else []
+        low = c.lower()
+        if low.startswith("primary"):
+            for n in cols:
+                if n in columns:
+                    columns[n].primary_key = True
+        elif "unique" in low.split("(")[0] and len(cols) == 1 and cols[0] in columns:
+            columns[cols[0]].unique = True
+        elif "foreign" in low and (ref := SQL_REFERENCES.search(c)) and len(cols) == 1 and cols[0] in columns:
+            columns[cols[0]].foreign_key = f"{ref.group(1)}.{ref.group(2) or 'id'}"
+    return list(columns.values())
+
+
+def sql_tables(text: str, file: str, line: int = 1) -> list[Model]:
+    """Las tablas de los CREATE TABLE de un texto (un string de Python o un archivo .sql)."""
+    out: list[Model] = []
+    for m in SQL_CREATE.finditer(text):
+        body = _sql_body(text, m.end() - 1)
+        if body is None:
+            continue
+        table = m.group(1)
+        out.append(Model(table, table, "sql", file, line + text.count("\n", 0, m.start()), _sql_columns(body)))
+    return out
+
+
 # Lo que usa una app que responde páginas (formularios) en lugar de JSON: (módulo, nombre importado)
 HTML_IMPORTS = {("flask", "render_template"), ("flask", "flash"), ("django.shortcuts", "render")}
 
@@ -1264,7 +1384,7 @@ def _renders_html(m: _Module) -> bool:
 def build(root: Path, files: list[str] | None = None) -> ProjectMap:
     """Mapa del repo en `root`. `files` = rutas relativas (las del clon); None = recorrer la carpeta."""
     if files is None:
-        files = [p.relative_to(root).as_posix() for p in root.rglob("*.py") if p.is_file()]
+        files = [p.relative_to(root).as_posix() for pattern in ("*.py", "*.sql") for p in root.rglob(pattern) if p.is_file()]
         # Los archivos que marcan dónde está el código (source_root): solo la raíz y el primer nivel
         files += [p.relative_to(root).as_posix() for m in SOURCE_MARKERS for pattern in (m, f"*/{m}") for p in root.glob(pattern) if p.is_file()]
     prefix = source_root(files, root)
@@ -1303,6 +1423,14 @@ def build(root: Path, files: list[str] | None = None) -> ProjectMap:
     b.django_endpoints()
     b.map.endpoints = b.map.endpoints[:MAX_ENDPOINTS]
     b.models_and_schemas()
+    sql_files: dict[str, str] = {}
+    for path in sorted(f for f in files if f.lower().endswith(".sql") and not _skip(f) and not _is_test(f))[:MAX_SQL_FILES]:
+        try:
+            if (root / path).stat().st_size <= MAX_FILE_BYTES:
+                sql_files[path] = (root / path).read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            continue
+    b.sql_models(sql_files)
     b.roles()
     b.places()
     b.fixtures()

@@ -564,7 +564,7 @@ async def propose_rules(
         code, message = LLM_ERRORS.get(exc.kind or "", ("llm_unavailable", f"La IA no pudo proponer las reglas: {exc}"))
         raise ApiError(503, code, message) from exc
     if not result.count:
-        raise ApiError(422, "no_rules", "No encontré reglas que proponer para tu proyecto")
+        raise ApiError(422, "no_rules", propuestas.why_no_rules(mp))
     _, messages = await asyncio.to_thread(auto.save_proposal, settings, project_id, user_id, result.content, llm, True)
     n = f"{result.count} regla{'s' if result.count != 1 else ''}"
     return _project_rules(store, settings, project_id).model_copy(update={"messages": [f"Te propuse {n}", *messages]})
