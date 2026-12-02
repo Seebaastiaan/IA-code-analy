@@ -13,7 +13,8 @@ Implementado hasta ahora:
   pytest y coverage**. Con `SANDBOX=off` esos tres se simulan.
 - **Tablero** (`app/dashboard`): `/api/dashboard`, `/api/repos`, `/api/repos/{id}/history`.
 - **Reportes** (`app/reports`): `/api/report/{id}` y `/api/report/{id}/export?format=json|md|html|sarif`.
-- **Editor** (`app/editor`): `/api/repos/{id}/tree`, `/api/file` (leer y guardar con re-análisis), `/api/fix`.
+- **Editor** (`app/editor`): `/api/repos/{id}/tree`, `/api/file` (leer y guardar con re-análisis), `/api/fix` y
+  `/api/repos/{id}/changes` (lo guardado en la app que no está en GitHub: se vuelve a aplicar en cada análisis).
 - **Asistente IA** (`app/assistant`): `POST /api/chat/stream` (respuesta por SSE mientras se genera),
   `POST /api/chat` y `GET /api/repos/{id}/index` (RAG sobre el código con Gemini).
 - **Configuración** (`app/projects`): `GET` y `PUT /api/projects/{id}/config` (pesos, umbrales, reglas
@@ -105,7 +106,8 @@ job guarda su estado con cada evento y renueva un latido cada 5 s.
 
 **Paso 1, real:** `git clone --depth 1 --branch <rama>` en `CLONES_PATH/{repo_id}` (por defecto
 `%LOCALAPPDATA%\ia-voy\repos`, fuera del proyecto: dentro de OneDrive la sincronización bloquea los
-archivos recién clonados). Se reemplaza en cada análisis; un fallo conserva el clon anterior. Cualquier
+archivos recién clonados). Se reemplaza en cada análisis; un fallo conserva el clon anterior. Justo después de clonar
+se vuelven a aplicar los cambios guardados en la app (ver [Cambios guardados en la app](#cambios-guardados-en-la-app)). Cualquier
 error inesperado termina el job en `error` (nunca queda colgado en "running"). El token de GitHub viaja como cabecera HTTP en variables de
 entorno de git: no queda en `.git/config` ni en la línea de comandos. Sin Git Credential Manager ni
 prompts, con `core.symlinks=false` y límite de 180 s. Si falla (rama o repo inexistente, sin acceso), el
@@ -255,6 +257,8 @@ conservan los `seg/test/prac` que se guardaron.
     de líneas (más imports); se rechazan (`422 ai_fix_invalid`) si salen de esa función, se solapan o el `.py`
     no compila. Necesita `GEMINI_API_KEY` (`503 llm_not_configured`); `notes` explica qué cambió.
   - Sin corrección: `COV` y `DEPS` (no se arreglan con un parche). Nada se guarda hasta aceptar el diff.
+- `PUT /api/file` acepta `rule_ids`: las reglas que «Corregir con IA» arregló en el archivo. Quedan corregidas
+  (`app_rule_fixes`) hasta el siguiente análisis.
 - Cada hallazgo de Bandit y Ruff trae una recomendación concreta en español
   ([app/analyses/remedies.py](app/analyses/remedies.py)), no un enlace a la documentación.
 
@@ -267,6 +271,29 @@ conservan los `seg/test/prac` que se guardaron.
 Analiza [seed_data/demo_repo](seed_data/demo_repo) (con problemas a propósito) con Ruff, Bandit y Radon
 reales y crea 4 análisis semanales para que la tendencia tenga historia. Incluye un
 [reglas_negocio.toml](seed_data/demo_repo/reglas_negocio.toml) con 4 reglas (1 cumple, 2 no cumplen, 1 sin verificar: su prueba `test_rn004_…` no se ejecuta sin sandbox).
+
+### Cambios guardados en la app
+
+[app/editor/cambios.py](app/editor/cambios.py). `PUT /api/file` guarda en la tabla `app_changes` la versión original del
+archivo (la del clon, en el primer guardado) y la guardada; volver al original borra el registro. Después de clonar, el
+job ([app/analysis/jobs.py](app/analysis/jobs.py)) los vuelve a aplicar y lo dice en la terminal:
+
+- el archivo de GitHub es el original → se escribe la versión guardada (`aplicado`);
+- el archivo de GitHub ya es la versión guardada → se subió y se borra el registro;
+- cambió en GitHub por otro lado → no se pisa (`conflicto`); si se vuelve a guardar, la versión de GitHub pasa a ser
+  la original;
+- el análisis es de otra rama → se deja para esa rama (`otra_rama`).
+
+Nunca detiene el análisis: si algo falla, se analiza el código de GitHub tal cual y se avisa. El reporte guarda los
+archivos aplicados (`reports.app_changes`).
+
+| Endpoint | Qué hace |
+|---|---|
+| `GET /api/repos/{id}/changes` | `{changes: [{path, branch, status, updated_at, added, removed}], rule_fixes: [{rule_id, files, created_at}]}`; `rule_fixes` = reglas corregidas después del último análisis |
+| `DELETE /api/repos/{id}/changes?path=` | Descarta el cambio: si la copia tiene la versión guardada, vuelve al original (con respaldo y re-análisis, como al guardar) |
+| `GET /api/repos/{id}/changes/patch` | Diff unificado (`<repo>-cambios.patch`) para `git apply`; `404 no_changes` si no hay |
+
+Las dos tablas se borran en cascada al eliminar el repo.
 
 ## Asistente IA
 
