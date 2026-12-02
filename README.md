@@ -278,7 +278,7 @@ backend.
 | ✅ | Editor | `GET /api/repos/{id}/tree`, `GET /api/file?repo=&path=`, `PUT /api/file`, `POST /api/fix` |
 | ✅ | Cambios guardados en la app (aún no en GitHub; cada análisis los vuelve a aplicar) | `GET /api/repos/{id}/changes`, `DELETE /api/repos/{id}/changes?path=`, `GET /api/repos/{id}/changes/patch` |
 | ✅ | Asistente (Gemini + RAG en SQLite; respuesta por streaming SSE) | `POST /api/chat/stream`, `POST /api/chat`, `GET /api/repos/{id}/index` |
-| ✅ | Comparativa (nuevos y resueltos entre dos análisis del mismo repo) | `GET /api/repos/{id}/analyses`, `POST /api/diff` |
+| ✅ | Comparativa (hallazgos nuevos y resueltos, y reglas de negocio que se empezaron o dejaron de cumplir, entre dos análisis del mismo repo) | `GET /api/repos/{id}/analyses`, `POST /api/diff` |
 | ✅ | Configuración | `GET /api/projects/{id}/config`, `PUT /api/projects/{id}/config` (+ `.ia_voy.toml`), `GET /api/health` |
 | ✅ | Compartir (contraseña opcional con scrypt, expiración, fragmentos de código opcionales) | `POST /api/report/{id}/share` |
 | ✅ | Público (sin sesión; `401` con contraseña, `410` si expiró) | `GET /api/public/r/{id}`, `POST /api/public/r/{id}/unlock` |

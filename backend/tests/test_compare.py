@@ -106,3 +106,78 @@ def test_repos_distintos(client, settings, ids):
 
 def test_requiere_sesion(anon):
     assert anon.post("/api/diff", json={"base": "a-1", "target": "a-2"}).status_code == 401
+
+
+# ─── Reglas de negocio ───
+
+
+def _set_status(settings, report_id: str, rule_id: str, status: str | None) -> None:
+    """Cambia (o quita, con None) el resultado de una regla en un análisis."""
+    from app.db import connect
+
+    conn = connect(settings.database_path)
+    try:
+        if status is None:
+            conn.execute("DELETE FROM business_rule_results WHERE report_id = ? AND rule_id = ?", (report_id, rule_id))
+        else:
+            conn.execute("UPDATE business_rule_results SET status = ? WHERE report_id = ? AND rule_id = ?", (status, report_id, rule_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _rule_ids(client, report_id: str) -> list[str]:
+    return [r["id"] for r in client.get(f"/api/report/{report_id}/reglas").json()["rules"]]
+
+
+def test_reglas_sin_cambios(client, ids):
+    rules = diff(client, ids[1], ids[0]).json()["rules"]
+    assert rules["a_checked"] and rules["b_checked"]
+    assert rules["a_total"] == rules["b_total"] > 0
+    assert rules["changes"] == []
+
+
+def test_reglas_que_mejoran_empeoran_aparecen_y_se_quitan(client, settings, ids):
+    a, b = ids[1], ids[0]
+    first, second, third, fourth = _rule_ids(client, b)[:4]
+    _set_status(settings, a, first, "no_cumple")
+    _set_status(settings, b, first, "cumple")
+    _set_status(settings, a, second, "cumple")
+    _set_status(settings, b, second, "no_implementada")
+    _set_status(settings, a, third, "prueba_rota")
+    _set_status(settings, b, third, "no_cumple")
+    _set_status(settings, a, fourth, None)
+    rules = diff(client, a, b).json()["rules"]
+    kinds = {c["id"]: (c["kind"], c["before"], c["after"]) for c in rules["changes"]}
+    assert kinds[first] == ("mejoro", "no_cumple", "cumple")
+    assert kinds[second] == ("empeoro", "cumple", "no_implementada")
+    assert kinds[third][0] == "otro"
+    assert kinds[fourth][0] == "nueva" and kinds[fourth][1] is None
+    # Primero lo que empeoró
+    assert rules["changes"][0]["id"] == second
+    assert rules["a_total"] == rules["b_total"] - 1
+    # Al revés, la que era nueva se quitó
+    back = {c["id"]: c["kind"] for c in diff(client, b, a).json()["rules"]["changes"]}
+    assert back[fourth] == "quitada" and back[first] == "empeoro"
+
+
+def test_analisis_sin_reglas(client, settings, ids):
+    from app.db import connect
+
+    conn = connect(settings.database_path)
+    try:
+        for report_id in ids[:2]:
+            conn.execute("DELETE FROM business_rule_checks WHERE report_id = ?", (report_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    body = diff(client, ids[1], ids[0]).json()
+    assert body["rules"] is None
+    # Uno solo con reglas: se dice cuál no las revisó
+    rules = diff(client, ids[1], ids[2]).json()["rules"]
+    assert rules["a_checked"] is False and rules["b_checked"] is True
+
+
+def test_cambios_de_la_app_de_cada_lado(client, ids):
+    body = diff(client, ids[1], ids[0]).json()
+    assert body["a_app_changes"] == [] and body["b_app_changes"] == []

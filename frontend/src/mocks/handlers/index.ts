@@ -188,7 +188,7 @@ export const handlers = [
   // ─── Comparativa ───
   http.post(EP.diff, route(async ({ request }) => {
     const body = (await request.json()) as DiffRequest
-    return json(db.diff(body.base, body.target))
+    return json({ ...db.diff(body.base, body.target), rules: rules.rulesDiff(body.base.split('-')[0], body.base, body.target) })
   })),
 
   // ─── Configuración ───

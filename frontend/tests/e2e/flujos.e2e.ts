@@ -169,6 +169,11 @@ test('5 · seguir la evolución: tablero, comparativa y configuración', async (
   await base.selectOption((await option.getAttribute('value'))!)
   await expect(base).toHaveValue(/-120$/)
   await expect(page.getByRole('heading', { name: 'Nuevos en B' })).toBeVisible()
+  // Reglas de negocio regla por regla: lo que dejó de cumplirse va primero
+  const rules = page.getByRole('region', { name: 'Reglas de negocio: qué cambió' })
+  await expect(rules.getByRole('heading', { name: 'Dejaron de cumplirse (1)' })).toBeVisible()
+  await expect(rules.getByText('RN-003')).toBeVisible()
+  await expect(rules.getByRole('link', { name: 'Ver las reglas de B' })).toBeVisible()
 
   await page.getByRole('navigation').getByRole('link', { name: 'Configuración' }).click()
   await expect(page.getByRole('heading', { name: 'Configuración', level: 1 })).toBeVisible()

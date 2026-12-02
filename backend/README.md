@@ -21,6 +21,9 @@ Implementado hasta ahora:
   ignoradas, rutas excluidas) y `.ia_voy.toml`; reglas de negocio cargadas en la app (`/api/projects/{id}/reglas`).
 - **Comparativa** (`app/compare`): `GET /api/repos/{id}/analyses` y `POST /api/diff` (nuevos y resueltos entre
   dos análisis del mismo repo; los hallazgos se reconocen por herramienta, regla, archivo y texto de la línea).
+  `rules` compara las reglas de negocio por su id: cuántas se cumplen en A y en B y las que cambiaron de estado
+  (`mejoro`, `empeoro`, `nueva`, `quitada`, `otro`); `null` si ninguno de los dos revisó reglas.
+  `a_app_changes`/`b_app_changes`: archivos guardados en la app que midió cada análisis.
 - **Equipos** (`app/teams`): `/api/team`, invitaciones, unirse, salir, quitar y ceder (ver [Equipos](#equipos)).
 - **Compartir** (`app/share`): `POST /api/report/{id}/share` y la vista pública sin sesión
   `GET /api/public/r/{id}` + `POST /api/public/r/{id}/unlock` (contraseña opcional, expiración).
