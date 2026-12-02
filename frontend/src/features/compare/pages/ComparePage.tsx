@@ -9,6 +9,7 @@ import { Card, CategoryChip, DeltaBadge, EmptyState, ErrorState, Icon, Label, Pa
 import { cn } from '@/shared/utils/cn'
 import { f1 } from '@/shared/utils/score'
 import { useAnalyses, useDiff } from '../api/compare.api'
+import { RulesChanges } from '../components/RulesChanges'
 
 const METRICS: { key: 'global' | Category; label: string; color: string }[] = [
   { key: 'global', label: 'Global', color: BRAND_HEX },
@@ -17,7 +18,24 @@ const METRICS: { key: 'global' | Category; label: string; color: string }[] = [
   { key: 'prac', label: CAT.prac.label, color: CAT.prac.hex },
 ]
 
-function DeltaCard({ label, color, a, b }: { label: string; color: string; a: number; b: number }) {
+function DeltaCard({ label, color, a, b }: { label: string; color: string; a: number | null; b: number | null }) {
+  if (a == null || b == null) {
+    // Reglas de negocio: un análisis sin reglas medibles no tiene nota; se dice en vez de esconder la tarjeta
+    return (
+      <Card className="p-5">
+        <p className="text-sm font-medium flex items-center gap-2">
+          <span className="w-2.5 h-2.5 rounded-full" style={{ background: color }} />
+          {label}
+        </p>
+        <div className="flex items-baseline gap-2 mt-2">
+          <span className="text-slate-400 tabular-nums">{a == null ? '—' : f1(a)}</span>
+          <span className="text-slate-300">→</span>
+          <span className={cn('text-2xl font-bold tabular-nums', b == null ? 'text-slate-400' : TONE[tone(b)].text)}>{b == null ? '—' : f1(b)}</span>
+        </div>
+        <p className="mt-3 text-xs text-slate-500">{a == null ? 'A' : 'B'} no tiene reglas medibles</p>
+      </Card>
+    )
+  }
   return (
     <Card className="p-5">
       <p className="text-sm font-medium flex items-center gap-2">
@@ -131,9 +149,23 @@ export default function ComparePage() {
                 {METRICS.map((m) => (
                   <DeltaCard key={m.key} label={m.label} color={m.color} a={diff.data.a[m.key]} b={diff.data.b[m.key]} />
                 ))}
-                {/* Reglas de negocio: solo si los dos análisis tuvieron reglas medibles */}
-                {diff.data.a.neg != null && diff.data.b.neg != null && <DeltaCard label="Reglas de negocio" color="#8b5cf6" a={diff.data.a.neg} b={diff.data.b.neg} />}
+                {/* Reglas de negocio: si alguno de los dos tuvo reglas medibles (el otro dice que no las tiene) */}
+                {(diff.data.a.neg != null || diff.data.b.neg != null) && (
+                  <DeltaCard label="Reglas de negocio" color="#8b5cf6" a={diff.data.a.neg ?? null} b={diff.data.b.neg ?? null} />
+                )}
               </div>
+              {(diff.data.a_app_changes?.length || diff.data.b_app_changes?.length) ? (
+                <p className="mt-3 text-sm text-slate-500">
+                  {[
+                    diff.data.a_app_changes?.length ? `A midió ${diff.data.a_app_changes.length} archivo(s) corregido(s) en la app` : '',
+                    diff.data.b_app_changes?.length ? `B midió ${diff.data.b_app_changes.length} archivo(s) corregido(s) en la app` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}{' '}
+                  (aún no están en GitHub).
+                </p>
+              ) : null}
+              {diff.data.rules && b && <RulesChanges repoId={repoId} reportB={b} rules={diff.data.rules} />}
               <div className="grid lg:grid-cols-2 gap-4 mt-4">
                 <FindingList
                   title="Nuevos en B"

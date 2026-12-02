@@ -4,7 +4,8 @@
  * En la revisión de Nuevo análisis, `ana-lopez/scraper-precios` (aún no es proyecto) trae un archivo con errores, y
  * los repos CRUD de prueba (fixtures/crudRules.ts) traen su archivo real.
  */
-import type { BusinessRuleResult, BusinessRules, Concordance, ControlExpected, ControlItem, ImportedRules, ImportRulesRequest, ProjectRules, RuleApproval, RulePreview, RulesPrecheck, RulesValidation } from '@/features/rules/types'
+import type { BusinessRuleResult, BusinessRules, Concordance, ControlExpected, ControlItem, ImportedRules, ImportRulesRequest, ProjectRules, RuleApproval, RulePreview, RulesPrecheck, RuleStatus, RulesValidation } from '@/features/rules/types'
+import type { RulesDiff } from '@/features/compare/types'
 import type { Severity } from '@/shared/types/common'
 import { findRepoByName, getRepo } from './db'
 import { CRUD_REPOS } from './fixtures/crudRules'
@@ -392,6 +393,20 @@ export function reportRules(repoId: string, reportId: string): BusinessRules {
     status: 'sin_verificar', level: 'ninguno', detail: 'Se verifica en el siguiente análisis.', evidence: [], evidence_total: 0, tests: [],
   }))
   return { ...base, source: APP_SOURCE, origin: 'app', project, tests_ran: false, rules: results, summary: count(results), warnings: conflicts(rules) }
+}
+
+
+/** Comparativa de reglas (POST /api/diff): en la demo, RN-003 se cumplía en A y dejó de cumplirse en B. */
+export function rulesDiff(repoId: string, base: string, target: string): RulesDiff | null {
+  if (!REPO_RULES[repoId]) return null
+  const cumplen = (rn003: RuleStatus) => R1_RESULTS.filter((r) => (r.id === 'RN-003' ? rn003 : r.status) === 'cumple').length
+  const rn003 = R1_RESULTS.find((r) => r.id === 'RN-003')!
+  const total = R1_RESULTS.length
+  if (base === target) return { a_checked: true, b_checked: true, a_cumplen: cumplen(rn003.status), b_cumplen: cumplen(rn003.status), a_total: total, b_total: total, changes: [] }
+  return {
+    a_checked: true, b_checked: true, a_cumplen: cumplen('cumple'), b_cumplen: cumplen(rn003.status), a_total: total, b_total: total,
+    changes: [{ id: rn003.id, title: rn003.title, severity: rn003.severity, before: 'cumple', after: rn003.status, kind: 'empeoro' }],
+  }
 }
 
 

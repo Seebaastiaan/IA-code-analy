@@ -12,6 +12,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
   tarjeta «Cambios guardados en la app» los lista, los descarta (vuelve al original) y los baja como parche para `git apply`
   (`GET/DELETE /api/repos/{id}/changes`, `GET /api/repos/{id}/changes/patch`). Las reglas corregidas con IA se marcan
   «Corregida · falta analizar» hasta el siguiente análisis, que corre su prueba sobre el código corregido (`app_rule_fixes`).
+- La Comparativa compara las reglas de negocio regla por regla: cuántas se cumplen en A y en B, cuáles dejaron de
+  cumplirse (primero), cuáles ahora se cumplen y los demás cambios de estado. La tarjeta de la nota de reglas ya no se
+  esconde si un análisis no tiene reglas medibles (lo dice) y se avisa si A o B midieron cambios guardados en la app.
 - Con peso, las reglas de negocio tienen tarjeta propia en el reporte (lleva a la pestaña Reglas) y la pestaña dice su peso
   real; «Las arreglo yo» muestra por qué se rompió cada prueba.
 
