@@ -26,6 +26,8 @@ export interface Report {
   analyzers: AnalyzerId[]
   /** Lenguajes del repo por número de archivos (solo se analiza Python); vacío en reportes anteriores */
   languages: { name: string; files: number }[]
+  /** Archivos guardados en la app (aún no en GitHub) que se aplicaron al código analizado; ausente en reportes anteriores */
+  app_changes?: string[]
 }
 
 export type ExportFormat = 'json' | 'html' | 'md' | 'sarif'

@@ -1,10 +1,13 @@
 """Editor de código y correcciones automáticas (docs/FRONTEND_SPEC.md §5.8 y §6.5)."""
 
+import difflib
+import json
 import sqlite3
 from collections import defaultdict
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.analyses.access import Analyses, UserId, require_repo
@@ -20,6 +23,7 @@ from app.analyses.views import SEV_ORDER, fix_kind, report_analyzers, report_sco
 from app.analyses.workspace import Workspace, language_of, snippet
 from app.assistant.llm import LLM, LlmError
 from app.config import Settings, get_settings
+from app.editor import cambios
 from app.editor.ai_fix import Target, ai_fix, bump_requirement, fix_version, locate
 from app.errors import ApiError
 
@@ -51,6 +55,8 @@ class SaveFileRequest(BaseModel):
     repo_id: str = Field(max_length=64)
     path: str = Field(max_length=500)
     content: str
+    # Reglas que «Corregir con IA» arregló en este archivo: quedan corregidas hasta el siguiente análisis
+    rule_ids: list[str] = Field(default_factory=list, max_length=50)
 
 
 class SaveFileResponse(BaseModel):
@@ -59,6 +65,29 @@ class SaveFileResponse(BaseModel):
     new_ids: list[int]
     score_before: float
     score_after: float
+
+
+class AppChange(BaseModel):
+    path: str
+    branch: str
+    # pendiente (se aplica en el siguiente análisis) | aplicado | conflicto (cambió en GitHub) | otra_rama
+    status: str
+    updated_at: str
+    # Líneas agregadas y quitadas respecto al archivo original
+    added: int
+    removed: int
+
+
+class RuleFix(BaseModel):
+    rule_id: str
+    files: list[str]
+    created_at: str
+
+
+class AppChangesView(BaseModel):
+    changes: list[AppChange]
+    # Reglas corregidas con IA después del último análisis: se comprueban en el siguiente
+    rule_fixes: list[RuleFix]
 
 
 class FixRequest(BaseModel):
@@ -170,21 +199,98 @@ def reanalyze_file(store: AnalysisStore, report_id: str, path: str, content: str
 @router.put("/file", response_model=SaveFileResponse)
 def save_file(body: SaveFileRequest, store: Analyses, user_id: UserId, settings: Config) -> SaveFileResponse:
     """Guarda (con respaldo) y re-analiza el archivo; devuelve el efecto en el score del último reporte."""
-    require_repo(store, user_id, body.repo_id)
-    ws = workspace(settings, body.repo_id)
-    latest = store.latest_report(body.repo_id)
-    cfg = store.config(body.repo_id)
+    repo = require_repo(store, user_id, body.repo_id)
+    return _save(store, settings, repo, body.path, body.content, body.rule_ids)
+
+
+def _save(store: AnalysisStore, settings: Settings, repo: sqlite3.Row, path: str, content: str, rule_ids: list[str]) -> SaveFileResponse:
+    ws = workspace(settings, repo["id"])
+    latest = store.latest_report(repo["id"])
+    cfg = store.config(repo["id"])
     before = report_scores(store, latest, cfg).global_ if latest else 0.0
-    reanalyze = latest is not None and body.path.endswith(".py")
+    reanalyze = latest is not None and path.endswith(".py")
     # Se analiza ANTES de escribir: si Ruff o Bandit fallan no se guarda nada, en vez de dejar el archivo
     # cambiado y el reporte con los hallazgos (y el código) de la versión anterior
-    current = analyze_file(ws, body.path, body.content, latest) if reanalyze else []
-    ws.write(body.path, body.content)
+    current = analyze_file(ws, path, content, latest) if reanalyze else []
+    try:
+        original = ws.read(path)
+    except ApiError:
+        original = None  # no es texto o pasa de 1 MB: se guarda igual, pero no se puede seguir como cambio
+    ws.write(path, content)
+    # Lo guardado no está en GitHub: se recuerda para volver a aplicarlo cuando el siguiente análisis clone de nuevo
+    if original is not None:
+        cambios.record(store.conn, repo["id"], repo["branch"], path, original, content, rule_ids)
     if not reanalyze:
         return SaveFileResponse(resolved_ids=[], new_ids=[], score_before=before, score_after=before)
-    resolved, new_ids = reanalyze_file(store, latest["id"], body.path, body.content, current)
+    resolved, new_ids = reanalyze_file(store, latest["id"], path, content, current)
     after = report_scores(store, latest, cfg).global_
     return SaveFileResponse(resolved_ids=resolved, new_ids=new_ids, score_before=before, score_after=after)
+
+
+def _counts(row: sqlite3.Row) -> tuple[int, int]:
+    added = removed = 0
+    for line in difflib.unified_diff(row["base"].splitlines(), row["content"].splitlines(), lineterm=""):
+        if line.startswith("+") and not line.startswith("+++"):
+            added += 1
+        elif line.startswith("-") and not line.startswith("---"):
+            removed += 1
+    return added, removed
+
+
+def _changes_view(store: AnalysisStore, repo_id: str) -> AppChangesView:
+    latest = store.latest_report(repo_id)
+    rows = cambios.changes(store.conn, repo_id)
+    return AppChangesView(
+        changes=[
+            AppChange(path=r["path"], branch=r["branch"], status=r["status"], updated_at=r["updated_at"], added=a, removed=d)
+            for r in rows
+            for a, d in [_counts(r)]
+        ],
+        rule_fixes=[
+            RuleFix(rule_id=r["rule_id"], files=json.loads(r["files"]), created_at=r["created_at"])
+            for r in cambios.pending_rule_fixes(store.conn, repo_id, latest["created_at"] if latest else None)
+        ],
+    )
+
+
+@router.get("/repos/{repo_id}/changes", response_model=AppChangesView)
+def list_changes(repo_id: str, store: Analyses, user_id: UserId) -> AppChangesView:
+    """Lo guardado en la app que todavía no está en GitHub y las reglas corregidas que faltan por comprobar."""
+    require_repo(store, user_id, repo_id)
+    return _changes_view(store, repo_id)
+
+
+@router.get("/repos/{repo_id}/changes/patch")
+def download_patch(repo_id: str, store: Analyses, user_id: UserId) -> Response:
+    """Los cambios como parche: `git apply cambios.patch` en el repo y se suben con un commit."""
+    repo = require_repo(store, user_id, repo_id)
+    text = cambios.patch(cambios.changes(store.conn, repo_id))
+    if not text:
+        raise ApiError(404, "no_changes", "No hay cambios guardados en la app")
+    name = repo["name"].rsplit("/", 1)[-1]
+    return Response(text, media_type="text/x-diff", headers={"Content-Disposition": f'attachment; filename="{name}-cambios.patch"'})
+
+
+@router.delete("/repos/{repo_id}/changes", response_model=AppChangesView)
+def discard_change(repo_id: str, store: Analyses, user_id: UserId, settings: Config, path: str = Query(max_length=500)) -> AppChangesView:
+    """
+    Descarta el cambio de `path`: si la copia de trabajo tiene la versión guardada, vuelve al original (y se re-analiza
+    como al guardar); si no (conflicto u otra rama), solo deja de seguirse.
+    """
+    repo = require_repo(store, user_id, repo_id)
+    row = store.conn.execute("SELECT * FROM app_changes WHERE repo_id = ? AND path = ?", (repo_id, path)).fetchone()
+    if row is None:
+        raise ApiError(404, "not_found", f"{path} no tiene cambios guardados en la app")
+    ws = workspace(settings, repo_id)
+    try:
+        current = ws.read(path)
+    except ApiError:
+        current = None
+    if current == row["content"] and row["status"] != cambios.OTRA_RAMA:
+        # Guardar el original borra el cambio (cambios.record) y re-analiza el archivo
+        _save(store, settings, repo, path, row["base"], [])
+    cambios.forget(store.conn, repo_id, path)
+    return _changes_view(store, repo_id)
 
 
 @router.post("/fix", response_model=FixResponse)

@@ -5,7 +5,7 @@ import { Button, Card, Icon, Spinner } from '@/shared/ui'
 import { ruleTestsQuery, rulesApi, useRuleTests } from '../api/rules.api'
 import { useAutoVerify } from '../hooks/useAutoVerify'
 import type { RuleTestsView } from '../types'
-import { reviewPlan, type Decision } from '../utils/review'
+import { brokenReason, reviewPlan, type Decision } from '../utils/review'
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
@@ -73,7 +73,7 @@ export function ReviewCard({ repoId }: { repoId: string }) {
   const busy = approve.isPending || discard.isPending
 
   const plan = reviewPlan(data)
-  const toFix = plan.weak.length + plan.broken + plan.missing
+  const toFix = plan.weak.length + plan.broken.length + plan.missing
   // Sin ninguna prueba todavía no hay resultado: lo que toca es «Preparar todo», en la tarjeta de arriba
   const started = (data?.rules ?? []).some((r) => r.test)
   if (running || data?.busy || !started || (!plan.decisions.length && !toFix)) return null
@@ -106,7 +106,7 @@ export function ReviewCard({ repoId }: { repoId: string }) {
               <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">Las arreglo yo ({toFix})</h3>
               <ul className="mt-1 space-y-0.5 text-sm text-slate-600 dark:text-slate-300">
                 {plan.weak.length > 0 && <li>{plural(plan.weak.length, 'prueba no detectó', 'pruebas no detectaron')} errores puestos a propósito</li>}
-                {plan.broken > 0 && <li>{plural(plan.broken, 'prueba no pudo', 'pruebas no pudieron')} preparar sus datos (no es culpa del código)</li>}
+                {plan.broken.length > 0 && <li>{plural(plan.broken.length, 'prueba no pudo', 'pruebas no pudieron')} preparar sus datos (no es culpa del código)</li>}
                 {plan.missing > 0 && <li>{plural(plan.missing, 'regla todavía no tiene', 'reglas todavía no tienen')} prueba</li>}
               </ul>
             </div>
@@ -142,6 +142,25 @@ export function ReviewCard({ repoId }: { repoId: string }) {
                 </ul>
               )}
             </>
+          )}
+          {plan.broken.length > 0 && (
+            <div className="mt-3">
+              <p className="text-xs font-medium text-slate-600 dark:text-slate-300">Por qué se rompieron</p>
+              <ul className="mt-1.5 space-y-1.5" aria-label="Pruebas rotas">
+                {plan.broken.map((r) => (
+                  <li key={r.id} className="text-xs">
+                    <span className="font-mono text-slate-500 mr-1.5">{r.id}</span>
+                    <span className="font-medium">{r.title}</span>
+                    <span className="block mt-0.5 text-slate-500 break-words">{brokenReason(r)}</span>
+                  </li>
+                ))}
+              </ul>
+              {/* «Arreglarlas» las reescribe una vez por corrida con el error a la vista; si vuelven a romperse se queda igual */}
+              <p className="mt-2 text-xs text-slate-500">
+                «Arreglarlas» las reescribe una vez viendo este error. Si después siguen aquí, la IA no supo crear esos datos: revisa el arnés en
+                «Herramientas avanzadas» o déjalas sin verificar (no suben ni bajan el score).
+              </p>
+            </div>
           )}
         </section>
       )}

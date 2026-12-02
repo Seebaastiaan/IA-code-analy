@@ -90,6 +90,8 @@ class Job:
     done: dict | None = None
     # Lenguajes del repo (al clonar); el reporte los muestra
     repo_languages: list[languages.Language] = field(default_factory=list)
+    # Archivos guardados en la app que se volvieron a aplicar al clonar (app.editor.cambios); el reporte los muestra
+    app_changes: list[str] = field(default_factory=list)
     # Resultado de los analizadores; se calcula una vez (un reintento lo reutiliza). No se guarda en la tabla.
     result: pipeline.PipelineResult | None = None
     listeners: set[asyncio.Queue] = field(default_factory=set)
@@ -354,6 +356,9 @@ class JobManager:
                         log.warning("No se pudo limpiar el clon de %s", job.repo_id, exc_info=True)
         await asyncio.to_thread(promote)
         job.commit = result.commit
+        # Lo guardado en la app (editor, «Corregir con IA») que no está en GitHub se vuelve a aplicar sobre el clon nuevo
+        for line in await asyncio.to_thread(self._reapply_changes, settings, job):
+            self._emit(job, {"type": "log", "line": line})
         # IA voy analiza solo Python: sin Python no hay nada que analizar; con poco, se avisa.
         # El conteo ignora dependencias y entornos subidos al repo (node_modules, venv…).
         job.repo_languages = await asyncio.to_thread(languages.detect, clone_dir(settings, job.repo_id))
@@ -374,6 +379,23 @@ class JobManager:
             found += f"\n  aviso: solo {py} de {code} archivos de código son Python; el resto no se analiza"
         self._finish_step(job, f"  commit {result.commit} · {py} archivos .py · {result.seconds} s\n{found}")
         return True
+
+    @staticmethod
+    def _reapply_changes(settings: Settings, job: Job) -> list[str]:
+        """Nunca detiene el análisis: si algo falla, se analiza el código de GitHub tal cual y se avisa."""
+        from app.editor import cambios
+
+        ws = Workspace(settings, job.repo_id)
+        if not ws.exists():
+            return []
+        try:
+            with session(settings.database_path) as conn:
+                done = cambios.reapply(conn, ws, job.branch)
+        except Exception:
+            log.exception("No se pudieron volver a aplicar los cambios de la app en %s", job.repo_id)
+            return ["  aviso: no se pudieron aplicar los cambios guardados en la app; se analiza el código de GitHub"]
+        job.app_changes = done.applied
+        return done.lines()
 
     @staticmethod
     def _app_tests(settings: Settings, repo_id: str) -> dict[str, str] | None:
@@ -523,6 +545,7 @@ def _save_report(settings: Settings, job: Job) -> tuple[int, float]:
         job.result.report.duration_s = round(time.monotonic() - job.started)
         job.result.report.languages = [{"name": lang.name, "files": lang.files} for lang in job.repo_languages]
         job.report_id, num = store.save_report(job.repo_id, job.result.report, Workspace(settings, job.repo_id))
+        conn.execute("UPDATE reports SET app_changes = ? WHERE id = ?", (json.dumps(job.app_changes), job.report_id))
         if job.result.rules is not None:
             RulesStore(conn).save(job.report_id, job.result.rules)
         conn.execute("UPDATE repos SET status = 'listo', error = NULL, branch = ? WHERE id = ?", (job.branch, job.repo_id))

@@ -5,6 +5,20 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 ## [Sin publicar] — Reglas de negocio verificables (docs/PROPUESTA_REGLAS_VERIFICABLES.md)
 
 ### Agregado
+- Lo guardado en la app ya no se pierde al volver a analizar (`app/editor/cambios.py`): cada archivo guardado en el editor
+  (también con «Corregir con IA») se recuerda con su versión original (tabla `app_changes`) y, después de clonar, el análisis
+  lo vuelve a aplicar si el archivo sigue igual en GitHub; si ya se subió se olvida, si cambió en GitHub no se pisa
+  («conflicto») y si es de otra rama espera a esa rama. El reporte dice qué archivos de la app midió (`app_changes`) y la
+  tarjeta «Cambios guardados en la app» los lista, los descarta (vuelve al original) y los baja como parche para `git apply`
+  (`GET/DELETE /api/repos/{id}/changes`, `GET /api/repos/{id}/changes/patch`). Las reglas corregidas con IA se marcan
+  «Corregida · falta analizar» hasta el siguiente análisis, que corre su prueba sobre el código corregido (`app_rule_fixes`).
+- Con peso, las reglas de negocio tienen tarjeta propia en el reporte (lleva a la pestaña Reglas) y la pestaña dice su peso
+  real; «Las arreglo yo» muestra por qué se rompió cada prueba.
+
+### Corregido
+- La vista previa del score en Configuración ignoraba la nota de reglas de negocio (con 25 % daba 73.7 en vez de 58.2).
+
+### Agregado
 - Aviso de privacidad antes de iniciar sesión: dice que el código, los documentos de requisitos y las preguntas al asistente
   se mandan a la API de IA de otras empresas (las de la configuración: OpenAI con GPT-6 Luna de principal, Gemini y Groq de
   respaldo) y que ellas los tratan según sus propias políticas. Sin tocar **Acepto**, el botón de GitHub queda apagado; con

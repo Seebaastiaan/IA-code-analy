@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { paths } from '@/shared/constants/paths'
 import { Button, Card, Chip, EmptyState, ErrorState, Icon, InfoTip, PageLoader, SegmentedControl, SeverityBadge, Spinner } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
+import { useAppChanges } from '@/features/editor/api/changes.api'
 import { useProjectRules, useReportRules } from '../api/rules.api'
 import { useFixRule } from '../hooks/useFixRule'
 import type { BusinessRuleResult, BusinessRules } from '../types'
@@ -54,8 +55,15 @@ function Notices({ data, repoId }: { data: BusinessRules; repoId: string }) {
   )
 }
 
+/** Reglas corregidas con IA después del último análisis: todavía no se comprueban */
+function useFixedRules(repoId: string): Set<string> {
+  const { data } = useAppChanges(repoId)
+  return new Set((data?.rule_fixes ?? []).map((f) => f.rule_id))
+}
+
 function RuleDetail({ rule, repoId }: { rule: BusinessRuleResult; repoId: string }) {
   const fix = useFixRule(repoId)
+  const fixed = useFixedRules(repoId).has(rule.id)
   const violated = rule.status === 'no_cumple' || rule.status === 'no_implementada'
   // Las reglas propuestas sin documento no tienen «documento» que mande: la persona confirmó que aplican
   const { data: project } = useProjectRules(repoId)
@@ -71,9 +79,14 @@ function RuleDetail({ rule, repoId }: { rule: BusinessRuleResult; repoId: string
           <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
             La IA propone el cambio mínimo en el código (nunca en la regla ni en su prueba) y lo ves como diff en el editor antes de guardar.
           </p>
-          <Button className="mt-2" onClick={() => fix.mutate(rule.id)} disabled={fix.isPending}>
+          {fixed && (
+            <p className="mt-2 text-xs font-medium text-brand-700 dark:text-brand-300">
+              Ya la corregiste en la app: el siguiente análisis aplica el cambio y vuelve a correr su prueba.
+            </p>
+          )}
+          <Button className="mt-2" variant={fixed ? 'secondary' : 'primary'} onClick={() => fix.mutate(rule.id)} disabled={fix.isPending}>
             {fix.isPending ? <Spinner className="w-4 h-4" /> : <Icon name="sparkle" className="w-4 h-4" />}
-            Corregir con IA
+            {fixed ? 'Corregir otra vez con IA' : 'Corregir con IA'}
           </Button>
         </div>
       )}
@@ -145,13 +158,13 @@ function RuleDetail({ rule, repoId }: { rule: BusinessRuleResult; repoId: string
  * Pestaña Reglas del reporte: arriba todo el flujo de reglas de negocio de ESTE proyecto (los cuatro pasos de
  * Configuración → Reglas: importar, preguntas y aprobación, preparar todo y resultado), y abajo lo que dijo este análisis.
  */
-export function RulesTab({ repoId, reportId }: { repoId: string; reportId: string }) {
+export function RulesTab({ repoId, reportId, weight = 0 }: { repoId: string; reportId: string; weight?: number }) {
   return (
     <div className="mt-4 space-y-6">
       <section aria-label="Reglas de negocio de este proyecto">
         <RulesSettings repoId={repoId} inReport />
       </section>
-      <RuleResults repoId={repoId} reportId={reportId} />
+      <RuleResults repoId={repoId} reportId={reportId} weight={weight} />
     </div>
   )
 }
@@ -160,10 +173,11 @@ export function RulesTab({ repoId, reportId }: { repoId: string; reportId: strin
  * Lo que dijo este análisis de las reglas: matriz regla → estado → evidencia (prueba o archivo:línea). Sin reglas o con
  * todas en borrador no muestra nada: el flujo de arriba ya dice qué hacer.
  */
-function RuleResults({ repoId, reportId }: { repoId: string; reportId: string }) {
+function RuleResults({ repoId, reportId, weight }: { repoId: string; reportId: string; weight: number }) {
   const { data, error, isPending, refetch } = useReportRules(repoId, reportId)
   const [status, setStatus] = useState<StatusFilter>('todas')
   const [open, setOpen] = useState<string | null>(null)
+  const fixed = useFixedRules(repoId)
 
   if (error) return <ErrorState error={error} onRetry={() => void refetch()} />
   if (isPending) return <PageLoader />
@@ -233,8 +247,8 @@ function RuleResults({ repoId, reportId }: { repoId: string; reportId: string })
       <Notices data={data} repoId={repoId} />
       <div className="px-4 sm:px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
         <SegmentedControl options={FILTERS} value={status} onChange={setStatus} />
-        <Link to={paths.settings(repoId)} className="hidden sm:block text-xs text-slate-400 hover:underline" title="Las reglas pesan 0 % en el score hasta que subas su peso en Configuración → General">
-          Pesan 0 % en el score por defecto: ajustar
+        <Link to={paths.settings(repoId)} className="hidden sm:block text-xs text-slate-400 hover:underline" title="El peso de las reglas en el score se cambia en Configuración → General">
+          {weight > 0 ? `Pesan ${weight} % en el score: ajustar` : 'Pesan 0 % en el score: ajustar'}
         </Link>
       </div>
 
@@ -298,6 +312,11 @@ function RuleResults({ repoId, reportId }: { repoId: string; reportId: string })
                   </td>
                   <td className="md:px-3 md:py-3">
                     <Chip tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Chip>
+                    {fixed.has(r.id) && (
+                      <Chip tone="brand" className="mt-1 md:flex md:w-fit" title="Corregida con IA y guardada: el siguiente análisis aplica el cambio y vuelve a correr su prueba">
+                        Corregida · falta analizar
+                      </Chip>
+                    )}
                   </td>
                   <td className="md:px-3 md:py-3 text-xs text-slate-500">{LEVEL[r.level]}</td>
                   <td className="md:px-5 md:py-3 text-xs text-slate-500">{evidence}</td>
