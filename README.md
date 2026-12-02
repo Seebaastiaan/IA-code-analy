@@ -276,6 +276,7 @@ backend.
 | ✅ | Reporte | `GET /api/report/{id}` (`id` puede ser `latest` con `?repo=`), `GET /api/report/{id}/export?format=json\|html\|md\|sarif` |
 | ✅ | Reglas de negocio del proyecto (`reglas_negocio.toml`, [ADR-003](docs/adr/ADR-003-reglas-de-negocio.md); cuentan en el score con el peso `neg`) | `GET /api/report/{id}/reglas` |
 | ✅ | Editor | `GET /api/repos/{id}/tree`, `GET /api/file?repo=&path=`, `PUT /api/file`, `POST /api/fix` |
+| ✅ | Cambios guardados en la app (aún no en GitHub; cada análisis los vuelve a aplicar) | `GET /api/repos/{id}/changes`, `DELETE /api/repos/{id}/changes?path=`, `GET /api/repos/{id}/changes/patch` |
 | ✅ | Asistente (Gemini + RAG en SQLite; respuesta por streaming SSE) | `POST /api/chat/stream`, `POST /api/chat`, `GET /api/repos/{id}/index` |
 | ✅ | Comparativa (nuevos y resueltos entre dos análisis del mismo repo) | `GET /api/repos/{id}/analyses`, `POST /api/diff` |
 | ✅ | Configuración | `GET /api/projects/{id}/config`, `PUT /api/projects/{id}/config` (+ `.ia_voy.toml`), `GET /api/health` |
@@ -290,7 +291,7 @@ Son los comandos que muestra la terminal en vivo del frontend:
 
 | # | Paso | Comando | Dónde corre |
 |---|---|---|---|
-| 1 | Clonar repositorio | `git clone --depth 1 --branch {branch} {url}` | backend |
+| 1 | Clonar repositorio y volver a aplicar lo guardado en la app ([§3.6](#36-cambios-guardados-en-la-app)) | `git clone --depth 1 --branch {branch} {url}` | backend |
 | 2 | Crear entorno aislado | `uv venv .venv` | sandbox |
 | 3 | Instalar dependencias | `uv pip install -r requirements.txt` | sandbox |
 | 4 | Bandit (seguridad) | `bandit -r . -f json` | backend (solo lee el código) |
@@ -356,6 +357,25 @@ cloudflared tunnel --url http://localhost:5173   # publica la app (y los enlaces
 
 ---
 
+### 3.6 Cambios guardados en la app
+
+Cada análisis vuelve a clonar el repo y reemplaza la copia de trabajo. Para que no se pierda lo que se corrigió en el
+editor (a mano o con «Corregir con IA»), cada archivo guardado se recuerda con su versión original
+([app/editor/cambios.py](backend/app/editor/cambios.py)) y, después de clonar, se vuelve a aplicar. Así el score y las
+pruebas de las reglas miden el código corregido **sin hacer push**:
+
+| Cómo está el archivo en GitHub | Qué pasa | Estado en el reporte |
+|---|---|---|
+| Igual que el original | Se aplica el cambio | «Incluido en el análisis» |
+| Ya trae el cambio (se subió) | Deja de seguirse | — |
+| Cambió por otro lado | No se pisa: se analiza la versión de GitHub | «Cambió en GitHub» (corregir otra vez o descartar) |
+| El análisis es de otra rama | Espera a que se analice su rama | «Otra rama» |
+
+La tarjeta **«Cambios guardados en la app»** del reporte los lista, los descarta (el archivo vuelve al original) y los
+descarga como parche. Para que queden en el repositorio: `git apply <repo>-cambios.patch`, commit y push. Las reglas
+corregidas con IA se marcan **«Corregida · falta analizar»** hasta el siguiente análisis, que corre su prueba sobre el
+código corregido. Al eliminar el repositorio de la app se borran sus cambios: descarga el parche antes.
+
 ## 4. Estructura del repositorio
 
 ```text
@@ -384,7 +404,7 @@ IA-VOY/
 │   ├── app/analyses/         almacenamiento de reportes/hallazgos, score, .ia_voy.toml
 │   ├── app/dashboard/        tablero, repos e historial
 │   ├── app/reports/          reporte y exportación (json, md, html, sarif)
-│   ├── app/editor/           árbol, lectura/guardado de archivos y fixes de Ruff
+│   ├── app/editor/           árbol, lectura/guardado de archivos, fixes y cambios guardados en la app
 │   ├── app/assistant/        chunker (ast), índice de embeddings y cliente LLM
 │   ├── app/projects/         configuración del proyecto
 │   ├── app/compare/          comparativa entre análisis
