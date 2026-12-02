@@ -25,7 +25,7 @@ export function useFixRule(repoId: string) {
         const store = useEditorStore.getState()
         const result = applyPatches(store.drafts[key] ?? current.content, patches.filter((p) => p.file === path))
         missed += result.missed
-        store.applyFix(key, result.content, [])
+        store.applyFix(key, result.content, [], [ruleId])
       }
       return { files, missed, notes }
     },

@@ -72,17 +72,18 @@ class Workspace:
         except ApiError:
             return None
 
-    def write(self, path: str, content: str) -> None:
-        """Guarda respaldando antes la versión anterior en `data/backups/{repo_id}/{fecha}/{ruta}`."""
+    def write(self, path: str, content: str, backup: bool = True) -> None:
+        """Guarda respaldando antes la versión anterior en `data/backups/{repo_id}/{fecha}/{ruta}` (sin respaldo: `backup=False`)."""
         full = self.resolve(path)
         if not full.is_file():
             raise not_found(path)
         if len(content.encode()) > MAX_FILE_BYTES:
             raise ApiError(413, "file_too_large", "El archivo es demasiado grande para el editor (máx. 1 MB)")
-        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
-        backup = self.backup_root / stamp / path
-        backup.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(full, backup)
+        if backup:
+            stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+            copy = self.backup_root / stamp / path
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(full, copy)
         with open(full, "w", encoding="utf-8", newline="") as fh:
             fh.write(content)
 

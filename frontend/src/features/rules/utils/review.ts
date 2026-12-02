@@ -26,7 +26,7 @@ export interface ReviewPlan {
   /** Pasan, pero no detectaron todos los errores puestos a propósito */
   weak: RuleTestRow[]
   /** No pudieron preparar su caso (no es culpa del código) */
-  broken: number
+  broken: RuleTestRow[]
   /** Reglas aprobadas que todavía no tienen prueba (p. ej. la descartaron) */
   missing: number
   /** Pruebas aprobadas: se comprueban en el siguiente análisis */
@@ -70,13 +70,20 @@ function decision(row: RuleTestRow): Decision {
   }
 }
 
+/** Por qué se rompió la prueba, en una frase: el error del primer caso que falló o el resumen de la corrida */
+export function brokenReason(row: RuleTestRow): string {
+  const run = row.test?.run
+  const failure = run?.tests.find((t) => t.outcome !== 'passed' && t.message)?.message || run?.detail || ''
+  return failure ? clip(failure) : 'La prueba no dijo por qué se rompió.'
+}
+
 export function reviewPlan(view: RuleTestsView | undefined): ReviewPlan {
   const rows = view?.rules ?? []
   const waiting = rows.filter((r) => r.test?.kind === 'prueba' && !r.test.approved && (r.test.run?.verdict === 'cumple' || r.test.run?.verdict === 'no_cumple'))
   return {
     decisions: waiting.filter((r) => !isWeak(r)).map(decision),
     weak: waiting.filter(isWeak),
-    broken: rows.filter((r) => r.test?.kind === 'prueba' && !r.test.approved && r.test.run?.verdict === 'prueba_rota').length,
+    broken: rows.filter((r) => r.test?.kind === 'prueba' && !r.test.approved && r.test.run?.verdict === 'prueba_rota'),
     missing: rows.filter((r) => !r.test).length,
     ready: rows.filter((r) => r.test?.kind === 'prueba' && r.test.approved).length,
   }

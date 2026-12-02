@@ -80,6 +80,32 @@ test('2 · corregir un hallazgo desde el reporte', async ({ page }) => {
   await expect(page).toHaveURL(/\/dashboard$/)
 })
 
+test('lo guardado en el editor se ve en el reporte: se aplica en el siguiente análisis y se puede descartar', async ({ page }) => {
+  test.setTimeout(90_000)
+  await openReport(page)
+  // Sin cambios guardados no hay tarjeta
+  await expect(page.getByRole('region', { name: 'Cambios guardados en la app' })).toHaveCount(0)
+  await page.getByRole('button', { name: /F401 Import sin usar/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Aplicar corrección automática' }).click()
+  await expect(page).toHaveURL(/\/repos\/r1\/editor\?file=api\.py&diff=1/, { timeout: EDITOR_TIMEOUT })
+  const save = page.getByRole('button', { name: 'Guardar', exact: true })
+  await expect(save).toBeEnabled({ timeout: EDITOR_TIMEOUT })
+  await save.click()
+  await expect(page.getByRole('status').filter({ hasText: 'Guardado y re-analizado.' })).toBeVisible({ timeout: 10_000 })
+
+  // De vuelta al reporte desde el menú (sin recargar: el backend simulado vive en la pestaña)
+  await page.getByRole('navigation').getByRole('link', { name: /^Reporte/ }).click()
+  const card = page.getByRole('region', { name: 'Cambios guardados en la app' })
+  await expect(card.getByRole('heading', { name: 'Cambios guardados en la app (1)' })).toBeVisible()
+  await expect(card.getByRole('link', { name: 'api.py' })).toBeVisible()
+  await expect(card.getByText('Se aplica en el siguiente análisis', { exact: true })).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Descargar parche' })).toBeVisible()
+
+  await card.getByRole('button', { name: 'Descartar' }).click()
+  await card.getByRole('button', { name: 'Sí, descartar' }).click()
+  await expect(card).toHaveCount(0)
+})
+
 test('3 · compartir el reporte y verlo como invitado', async ({ page }) => {
   await openReport(page)
   await page.getByRole('button', { name: 'Compartir' }).click()

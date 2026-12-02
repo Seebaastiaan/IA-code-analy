@@ -31,6 +31,9 @@ export const EP = {
     rules: (id: string) => `/api/report/${id}/reglas`,
   },
   file: '/api/file',
+  /** Cambios guardados en la app que todavía no están en GitHub (se aplican de nuevo en cada análisis) */
+  changes: (repoId: string) => `/api/repos/${repoId}/changes`,
+  changesPatch: (repoId: string) => `/api/repos/${repoId}/changes/patch`,
   fix: '/api/fix',
   chat: '/api/chat',
   chatStream: '/api/chat/stream',

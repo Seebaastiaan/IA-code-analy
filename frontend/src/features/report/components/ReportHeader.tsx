@@ -15,9 +15,11 @@ interface ReportHeaderProps {
   cat: CatFilter
   onCat: (cat: CatFilter) => void
   onShare: () => void
+  /** Abre la pestaña de reglas (la tarjeta de reglas de negocio) */
+  onRules: () => void
 }
 
-export function ReportHeader({ report: r, cat, onCat, onShare }: ReportHeaderProps) {
+export function ReportHeader({ report: r, cat, onCat, onShare, onRules }: ReportHeaderProps) {
   const open = r.findings.filter((f) => f.status === 'open')
   const count = (s: Severity) => open.filter((f) => f.sev === s).length
   const neg = usesNeg(r.weights, r.scores)
@@ -96,7 +98,7 @@ export function ReportHeader({ report: r, cat, onCat, onShare }: ReportHeaderPro
         </div>
       </div>
 
-      <div className="mt-5 pt-5 border-t border-slate-100 dark:border-slate-800 grid sm:grid-cols-3 gap-3">
+      <div className={cn('mt-5 pt-5 border-t border-slate-100 dark:border-slate-800 grid gap-3', neg ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3')}>
         {CATEGORIES.map((k) => {
           const active = cat === k
           const v = r.scores[k]
@@ -127,15 +129,35 @@ export function ReportHeader({ report: r, cat, onCat, onShare }: ReportHeaderPro
             </button>
           )
         })}
+        {/* Con peso, las reglas de negocio cuentan como las demás categorías: tarjeta propia que lleva a la pestaña Reglas */}
+        {neg && r.scores.neg != null && (
+          <button
+            type="button"
+            onClick={onRules}
+            title="Ver las reglas de negocio"
+            className="text-left rounded-xl border p-4 transition border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700"
+          >
+            <div className="flex items-center gap-2">
+              <span className="w-8 h-8 rounded-lg grid place-items-center bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300">
+                <Icon name="check" className="w-4 h-4" />
+              </span>
+              <span className="text-sm font-medium">Reglas de negocio</span>
+              <span className={cn('ml-auto text-xl font-bold tabular-nums', TONE[tone(r.scores.neg)].text)}>{r.scores.neg}</span>
+            </div>
+            <div className="mt-3">
+              <ProgressBar value={r.scores.neg} className="bg-violet-500" />
+            </div>
+            <p className="text-xs text-slate-500 mt-2">Peso de las que se cumplen · peso {Math.round(((r.weights.neg ?? 0) / sum) * 100)}%</p>
+          </button>
+        )}
       </div>
       <p className="mt-4 font-mono text-xs text-slate-500 bg-slate-50 dark:bg-slate-950 rounded-lg px-3 py-2 overflow-x-auto whitespace-nowrap scroll-thin">
         Score = {w('seg')} × {r.scores.seg} + {w('test')} × {r.scores.test} + {w('prac')} × {r.scores.prac}
         {neg && ` + ${((r.weights.neg ?? 0) / sum).toFixed(2)} × ${r.scores.neg}`} = <b className={TONE[tone(r.scores.global)].text}>{f1(r.scores.global)}</b>
       </p>
-      {r.scores.neg != null && (
+      {r.scores.neg != null && !neg && (
         <p className="mt-2 text-xs text-slate-500">
-          Reglas de negocio: <b className={TONE[tone(r.scores.neg)].text}>{r.scores.neg}</b> ·{' '}
-          {neg ? `peso ${Math.round(((r.weights.neg ?? 0) / sum) * 100)} %` : 'no cuenta en el score (peso 0 %: se cambia en Configuración)'}
+          Reglas de negocio: <b className={TONE[tone(r.scores.neg)].text}>{r.scores.neg}</b> · no cuenta en el score (peso 0 %: se cambia en Configuración)
         </p>
       )}
     </Card>

@@ -10,6 +10,7 @@ import type { ProjectConfig } from '@/features/settings/types'
 import type { ImportRulesRequest } from '@/features/rules/types'
 import type { ShareRequest } from '@/features/share/types'
 import { EP } from '@/shared/api/endpoints'
+import * as changes from '../changes'
 import * as db from '../db'
 import * as github from '../github'
 import * as harness from '../harness'
@@ -145,8 +146,15 @@ export const handlers = [
   })),
   http.put(EP.file, route(async ({ request }) => {
     const body = (await request.json()) as SaveFileRequest
+    const before = db.getRepo(body.repo_id).content[body.path]
+    if (before !== undefined) changes.record(body.repo_id, body.path, before, body.content, body.rule_ids)
     return json(db.saveFile(body.repo_id, body.path, body.content))
   }, 1200)),
+  http.get(EP.changes(':repoId'), route(({ params }) => json(changes.view(String(params.repoId))))),
+  http.delete(EP.changes(':repoId'), route(({ params, request }) => json(changes.discard(String(params.repoId), param(request, 'path') ?? '')))),
+  http.get(EP.changesPatch(':repoId'), route(({ params }) =>
+    new HttpResponse(changes.patch(String(params.repoId)), { headers: { 'Content-Type': 'text/x-diff', 'Content-Disposition': 'attachment; filename="cambios.patch"' } }),
+  )),
   http.post(EP.fix, route(async ({ request }) => {
     const body = (await request.json()) as FixRequest
     return json({ patches: db.fixPatches(body.finding_ids), notes: db.fixNotes(body.finding_ids) })

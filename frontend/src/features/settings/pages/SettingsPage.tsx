@@ -59,7 +59,7 @@ export default function SettingsPage() {
           repoId={repoId}
           repoName={name}
           initial={config.data}
-          categoryScores={report ? { seg: report.scores.seg, test: report.scores.test, prac: report.scores.prac } : null}
+          categoryScores={report ? { seg: report.scores.seg, test: report.scores.test, prac: report.scores.prac, neg: report.scores.neg } : null}
         />
       )}
     </>

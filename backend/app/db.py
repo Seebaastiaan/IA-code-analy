@@ -328,6 +328,29 @@ CREATE TABLE IF NOT EXISTS oauth_states (
     expires_at  REAL NOT NULL
 );
 
+-- Cambios guardados en la app que todavía no están en GitHub (app.editor.cambios): base = el archivo como estaba en el
+-- clon, content = la versión guardada. Un análisis nuevo los vuelve a aplicar después de clonar. status = pendiente |
+-- aplicado | conflicto | otra_rama
+CREATE TABLE IF NOT EXISTS app_changes (
+    repo_id     TEXT NOT NULL REFERENCES repos (id) ON DELETE CASCADE,
+    path        TEXT NOT NULL,
+    branch      TEXT NOT NULL,
+    base        TEXT NOT NULL,
+    content     TEXT NOT NULL,
+    status      TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    PRIMARY KEY (repo_id, path)
+);
+
+-- Reglas corregidas con «Corregir con IA» y guardadas (files = JSON con los archivos): se comprueban en el siguiente análisis
+CREATE TABLE IF NOT EXISTS app_rule_fixes (
+    repo_id     TEXT NOT NULL REFERENCES repos (id) ON DELETE CASCADE,
+    rule_id     TEXT NOT NULL,
+    files       TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (repo_id, rule_id)
+);
+
 CREATE TABLE IF NOT EXISTS repo_index (
     repo_id     TEXT PRIMARY KEY REFERENCES repos (id) ON DELETE CASCADE,
     files       INTEGER NOT NULL,
@@ -362,6 +385,8 @@ MIGRATIONS = {
         "code_lines": "INTEGER NOT NULL DEFAULT 0",
         # Fase 6: nota de las reglas de negocio (NULL = sin reglas medibles, o análisis anterior)
         "neg": "REAL",
+        # Archivos guardados en la app (aún no en GitHub) que se aplicaron al código de este análisis (JSON)
+        "app_changes": "TEXT NOT NULL DEFAULT '[]'",
     },
     # Sprint 8: nivel pruebas y reglas cargadas en la app
     "business_rule_checks": {

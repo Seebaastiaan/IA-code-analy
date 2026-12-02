@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GeneratedTest, RuleTestRow, RuleTestsView, StrengthStatus } from '@/features/rules/types'
-import { reviewPlan } from '@/features/rules/utils/review'
+import { brokenReason, reviewPlan } from '@/features/rules/utils/review'
 
 const test = (verdict: 'cumple' | 'no_cumple' | 'prueba_rota', strength: StrengthStatus | null, extra: Partial<GeneratedTest> = {}): GeneratedTest => ({
   kind: 'prueba', tipo: 'datos', file: 'f.py', code: '', origin: 'ia', assumptions: [], endpoints: [], reason: null, model: null, errors: [], warnings: [],
@@ -50,10 +50,19 @@ describe('reviewPlan', () => {
     expect(sinLeer.passes).toBe(true)
     expect(sinLeer.finding).toBe('La prueba dice que se cumple, pero no se pudo confirmar con una segunda revisión.')
     expect(sinLeer.question).toBe('¿El resultado te parece correcto?')
-    expect([plan.broken, plan.missing, plan.ready]).toEqual([1, 1, 1])
+    expect([plan.broken.length, plan.missing, plan.ready]).toEqual([1, 1, 1])
+    expect(plan.broken.map((r) => r.id)).toEqual(['RN-004'])
   })
 
   it('sin pruebas no hay nada que revisar', () => {
-    expect(reviewPlan(undefined)).toEqual({ decisions: [], weak: [], broken: 0, missing: 0, ready: 0 })
+    expect(reviewPlan(undefined)).toEqual({ decisions: [], weak: [], broken: [], missing: 0, ready: 0 })
+  })
+
+  it('una prueba rota dice por qué se rompió: el error del caso o el resumen de la corrida', () => {
+    const conError = test('prueba_rota', null, { run: { verdict: 'prueba_rota', detail: 'resumen', tests: [{ name: 't', outcome: 'error', message: 'KeyError: id' }] } })
+    expect(brokenReason(row('RN-001', conError, 'sin_revisar'))).toBe('KeyError: id')
+    const soloResumen = test('prueba_rota', null, { run: { verdict: 'prueba_rota', detail: 'El escenario no se pudo crear', tests: [] } })
+    expect(brokenReason(row('RN-002', soloResumen, 'sin_revisar'))).toBe('El escenario no se pudo crear')
+    expect(brokenReason(row('RN-003', test('prueba_rota', null), 'sin_revisar'))).toBe('La prueba no dijo por qué se rompió.')
   })
 })

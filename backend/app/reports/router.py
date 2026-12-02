@@ -72,6 +72,8 @@ class Report(BaseModel):
     analyzers: list[str]
     # Lenguajes del repo (solo se analiza Python); vacío en reportes anteriores
     languages: list[LanguageCount]
+    # Archivos guardados en la app (aún no en GitHub) que se aplicaron al código analizado (app.editor.cambios)
+    app_changes: list[str] = []
 
 
 def find_report(store: AnalysisStore, user_id: str, report_id: str, repo_id: str | None) -> tuple[sqlite3.Row, sqlite3.Row]:
@@ -115,6 +117,7 @@ def build_report(store: AnalysisStore, repo: sqlite3.Row, report: sqlite3.Row) -
         summary=Summary(coverage_total=report["coverage_total"] if "coverage" in ran else None, tests_failed=report["tests_failed"], avg_complexity=report["avg_complexity"]),
         analyzers=ran,
         languages=json.loads(report["languages"] or "[]"),
+        app_changes=json.loads(report["app_changes"] or "[]"),
     )
 
 

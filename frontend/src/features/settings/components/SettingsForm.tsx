@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { invalidateAnalysis } from '@/shared/api/invalidate'
 import { CAT } from '@/shared/constants/categories'
 import { toast } from '@/shared/hooks/useToast'
-import { CATEGORIES, type Category, type Weights } from '@/shared/types/common'
+import { CATEGORIES, type Category } from '@/shared/types/common'
 import { Button, Card, ChipList, Icon, Input, Label, Spinner } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { calcScore, f1, weightSum } from '@/shared/utils/score'
@@ -15,8 +15,8 @@ interface SettingsFormProps {
   repoId: string
   repoName: string
   initial: ProjectConfig
-  /** Puntuaciones por categoría del último reporte, para previsualizar el score con los nuevos pesos */
-  categoryScores: Weights | null
+  /** Puntuaciones por categoría del último reporte (con la de reglas, si tuvo), para previsualizar el score con los nuevos pesos */
+  categoryScores: (Record<Category, number> & { neg?: number | null }) | null
 }
 
 function Services() {
